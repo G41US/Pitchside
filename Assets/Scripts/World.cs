@@ -17,14 +17,15 @@ namespace Pitchside
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
             var args = System.Environment.GetCommandLineArgs();
             System.Func<string, bool> Has = a => System.Array.IndexOf(args, a) >= 0;
-            if (!Has("-noshadows"))
+            if (Has("-noshadows")) QualitySettings.shadows = ShadowQuality.Disable;
+            else
             {
                 QualitySettings.shadows = ShadowQuality.All;
                 QualitySettings.shadowResolution = ShadowResolution.VeryHigh;
                 QualitySettings.shadowDistance = 170f;
                 QualitySettings.shadowCascades = 2;
             }
-            if (!Has("-noaa")) QualitySettings.antiAliasing = 4;
+            // MSAA is set at build time: changing it at runtime can leave Android with a black screen.
             if (Has("-nophysics")) Physics.simulationMode = SimulationMode.Script;
 
             baseMat = Resources.Load<Material>("Std");

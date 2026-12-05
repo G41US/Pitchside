@@ -54,6 +54,13 @@ namespace Pitchside.EditorTools
                 var keep = so.FindProperty("m_FogKeepLinear");
                 if (strip != null && keep != null) { strip.intValue = 1; keep.boolValue = true; so.ApplyModifiedProperties(); }
             }
+            var level = QualitySettings.GetQualityLevel();
+            for (int i = 0; i < QualitySettings.names.Length; i++)
+            {
+                QualitySettings.SetQualityLevel(i, false);
+                QualitySettings.antiAliasing = 4;
+            }
+            QualitySettings.SetQualityLevel(level, false);
             AssetDatabase.SaveAssets();
         }
 
@@ -74,6 +81,8 @@ namespace Pitchside.EditorTools
             PlayerSettings.allowedAutorotateToPortrait = false;
             PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
             PlayerSettings.colorSpace = ColorSpace.Linear;
+            PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
+            PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { UnityEngine.Rendering.GraphicsDeviceType.OpenGLES3 });
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
             PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
