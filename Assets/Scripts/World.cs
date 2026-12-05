@@ -31,16 +31,19 @@ namespace Pitchside
             baseMat = Resources.Load<Material>("Std");
             if (baseMat == null) baseMat = new Material(Shader.Find("Standard"));
 
-            Lighting();
-            Debug.Log("PITCHSIDE step: Lighting();");
-            Pitch();
-            Debug.Log("PITCHSIDE step: Pitch();");
-            Goal(1);
-            Debug.Log("PITCHSIDE step: Goal(1);");
-            Goal(-1);
-            Debug.Log("PITCHSIDE step: Goal(-1);");
-            Stadium();
-            Debug.Log("PITCHSIDE step: Stadium();");
+            if (!Has("-noworld"))
+            {
+                Lighting();
+                Debug.Log("PITCHSIDE step: Lighting();");
+                Pitch();
+                Debug.Log("PITCHSIDE step: Pitch();");
+                Goal(1);
+                Debug.Log("PITCHSIDE step: Goal(1);");
+                Goal(-1);
+                Debug.Log("PITCHSIDE step: Goal(-1);");
+                Stadium();
+                Debug.Log("PITCHSIDE step: Stadium();");
+            }
 
             var ball = Ball.Create();
             Debug.Log("PITCHSIDE step: var ball = Ball.Create();");
@@ -55,9 +58,9 @@ namespace Pitchside
             cam.gameObject.AddComponent<BroadcastCam>().target = ball.transform;
 
             var match = new GameObject("Match").AddComponent<Match>();
-            match.Init(ball, cam);
+            if (!Has("-nomatch")) match.Init(ball, cam);
             Debug.Log("PITCHSIDE step: match.Init(ball, cam);");
-            new GameObject("HUD").AddComponent<Hud>();
+            if (!Has("-nohud")) new GameObject("HUD").AddComponent<Hud>();
             Debug.Log("PITCHSIDE BOOT OK");
         }
 
