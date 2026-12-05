@@ -26,7 +26,6 @@ namespace Pitchside
 
         void Start()
         {
-            Debug.Log("PITCHSIDE hud start");
             font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             circle = MakeSprite(128, 64, 0);
             rounded = MakeSprite(64, 22, 22);
@@ -106,7 +105,6 @@ namespace Pitchside
             bannerBox.SetActive(false);
 
             BuildSettings(transform);
-            Debug.Log("PITCHSIDE hud ready");
         }
 
         Hold Button(Transform parent, string label, Color c, Vector2 offset, float size, int fontSize)

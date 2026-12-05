@@ -104,7 +104,6 @@ namespace Pitchside
 
         void Update()
         {
-            if (Time.frameCount <= 3) Debug.Log($"PITCHSIDE match update {Time.frameCount}");
             if (paused) return;
             float dt = Time.deltaTime;
             if (Time.time > bannerUntil && !over) banner = null;
@@ -141,7 +140,6 @@ namespace Pitchside
 
         void LateUpdate()
         {
-            if (Time.frameCount <= 3) Debug.Log($"PITCHSIDE match late {Time.frameCount}");
             if (controlled) marker.position = controlled.transform.position + Vector3.up * (2.45f + Mathf.Sin(Time.time * 5f) * 0.08f);
             marker.rotation = Quaternion.Euler(45, Time.time * 90f, 45);
         }
