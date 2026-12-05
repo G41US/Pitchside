@@ -15,11 +15,17 @@ namespace Pitchside
             new GameObject("Diagnostics").AddComponent<Diagnostics>();
             Application.targetFrameRate = 60;
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
-            QualitySettings.shadows = ShadowQuality.All;
-            QualitySettings.shadowResolution = ShadowResolution.VeryHigh;
-            QualitySettings.shadowDistance = 170f;
-            QualitySettings.shadowCascades = 2;
-            QualitySettings.antiAliasing = 4;
+            var args = System.Environment.GetCommandLineArgs();
+            System.Func<string, bool> Has = a => System.Array.IndexOf(args, a) >= 0;
+            if (!Has("-noshadows"))
+            {
+                QualitySettings.shadows = ShadowQuality.All;
+                QualitySettings.shadowResolution = ShadowResolution.VeryHigh;
+                QualitySettings.shadowDistance = 170f;
+                QualitySettings.shadowCascades = 2;
+            }
+            if (!Has("-noaa")) QualitySettings.antiAliasing = 4;
+            if (Has("-nophysics")) Physics.simulationMode = SimulationMode.Script;
 
             baseMat = Resources.Load<Material>("Std");
             if (baseMat == null) baseMat = new Material(Shader.Find("Standard"));
@@ -316,7 +322,7 @@ namespace Pitchside
                 if (error == null && (type == LogType.Exception || type == LogType.Error || type == LogType.Assert))
                     error = msg + "\n" + stack;
             };
-            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-smoketest") >= 0) quitAt = 40f;
+            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-smoketest") >= 0) quitAt = 15f;
             StartCoroutine(EndOfFrames());
         }
 

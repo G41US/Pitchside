@@ -47,9 +47,12 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1 libglu1-mesa > /dev/null
           sudo chmod -R a+rwx build
           exe=$(find build/StandaloneLinux64 -maxdepth 1 -type f -name 'Pitchside*' ! -name '*.so' | head -1)
-          timeout 150 xvfb-run -a -s "-screen 0 1280x720x24" "$exe" -smoketest -force-glcore -screen-fullscreen 0 -screen-width 1280 -screen-height 720 -logFile - > player.log 2>&1 || echo "exit $?"
-          tail -60 player.log
-          grep -E "PITCHSIDE|Exception|Error" player.log | head -40
+          for v in "" "-noaa" "-noshadows" "-nophysics" "-noaa -noshadows -nophysics"; do
+            echo "=== variant [$v]"
+            timeout 60 xvfb-run -a -s "-screen 0 1280x720x24" "$exe" -smoketest $v -force-glcore -screen-fullscreen 0 -screen-width 1280 -screen-height 720 -logFile - > "player$v.log" 2>&1 || echo "exit $?"
+            grep -E "PITCHSIDE (frame|SMOKE|end of frame)|Exception" "player$v.log" | head -8
+            cat "player$v.log" >> player.log
+          done
           grep -q "PITCHSIDE SMOKE minute" player.log && ! grep -q "Exception" player.log
       - if: always()
         uses: actions/upload-artifact@v4
