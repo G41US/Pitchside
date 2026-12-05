@@ -25,12 +25,18 @@ namespace Pitchside
             if (baseMat == null) baseMat = new Material(Shader.Find("Standard"));
 
             Lighting();
+            Debug.Log("PITCHSIDE step: Lighting();");
             Pitch();
+            Debug.Log("PITCHSIDE step: Pitch();");
             Goal(1);
+            Debug.Log("PITCHSIDE step: Goal(1);");
             Goal(-1);
+            Debug.Log("PITCHSIDE step: Goal(-1);");
             Stadium();
+            Debug.Log("PITCHSIDE step: Stadium();");
 
             var ball = Ball.Create();
+            Debug.Log("PITCHSIDE step: var ball = Ball.Create();");
             var cam = new GameObject("Broadcast Camera").AddComponent<Camera>();
             cam.tag = "MainCamera";
             cam.fieldOfView = 30f;
@@ -43,6 +49,7 @@ namespace Pitchside
 
             var match = new GameObject("Match").AddComponent<Match>();
             match.Init(ball, cam);
+            Debug.Log("PITCHSIDE step: match.Init(ball, cam);");
             new GameObject("HUD").AddComponent<Hud>();
             Debug.Log("PITCHSIDE BOOT OK");
         }
