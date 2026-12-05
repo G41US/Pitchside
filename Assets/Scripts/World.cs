@@ -319,8 +319,15 @@ namespace Pitchside
             if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-smoketest") >= 0) quitAt = 40f;
         }
 
+        float nextBeat;
+
         void Update()
         {
+            if (Time.frameCount <= 3 || Time.realtimeSinceStartup > nextBeat)
+            {
+                nextBeat = Time.realtimeSinceStartup + 5f;
+                Debug.Log($"PITCHSIDE frame {Time.frameCount} t={Time.realtimeSinceStartup:0.0} dt={Time.unscaledDeltaTime:0.000}");
+            }
             if (quitAt < 0 || Time.realtimeSinceStartup < quitAt) return;
             var m = Match.I;
             Debug.Log(m ? $"PITCHSIDE SMOKE minute={m.Minute:0} score={m.home.score}-{m.away.score} ball={m.ball.transform.position}" : "PITCHSIDE SMOKE no match");
