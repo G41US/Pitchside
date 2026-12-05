@@ -317,6 +317,21 @@ namespace Pitchside
                     error = msg + "\n" + stack;
             };
             if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-smoketest") >= 0) quitAt = 40f;
+            StartCoroutine(EndOfFrames());
+        }
+
+        System.Collections.IEnumerator EndOfFrames()
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                yield return new WaitForEndOfFrame();
+                Debug.Log($"PITCHSIDE end of frame {Time.frameCount}");
+            }
+        }
+
+        void LateUpdate()
+        {
+            if (Time.frameCount <= 3) Debug.Log($"PITCHSIDE late {Time.frameCount}");
         }
 
         float nextBeat;
