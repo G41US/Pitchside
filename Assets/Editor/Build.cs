@@ -17,7 +17,26 @@ namespace Pitchside.EditorTools
             return null;
         }
 
-        public static void Android()
+        public static void Linux()
+        {
+            Prepare();
+            PlayerSettings.SetScriptingBackend(BuildTargetGroup.Standalone, ScriptingImplementation.Mono2x);
+            var path = Arg("-customBuildPath");
+            if (string.IsNullOrEmpty(path)) path = "build/StandaloneLinux64/Pitchside";
+            Run(new BuildPlayerOptions { scenes = new[] { "Assets/Scenes/Main.unity" }, locationPathName = path, target = BuildTarget.StandaloneLinux64 });
+        }
+
+        static void Run(BuildPlayerOptions o)
+        {
+            var report = BuildPipeline.BuildPlayer(o);
+            if (report.summary.result != BuildResult.Succeeded)
+            {
+                Debug.LogError("Build failed: " + report.summary.result);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        static void Prepare()
         {
             Directory.CreateDirectory("Assets/Resources");
             Directory.CreateDirectory("Assets/Scenes");
@@ -26,7 +45,21 @@ namespace Pitchside.EditorTools
                 AssetDatabase.CreateAsset(new Material(Shader.Find("Standard")), "Assets/Resources/Std.mat");
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             EditorSceneManager.SaveScene(scene, "Assets/Scenes/Main.unity");
+            // Fog is set from code, so keep its shader variants (the empty scene would strip them).
+            var gs = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/GraphicsSettings.asset");
+            if (gs.Length > 0)
+            {
+                var so = new SerializedObject(gs[0]);
+                var strip = so.FindProperty("m_FogStripping");
+                var keep = so.FindProperty("m_FogKeepLinear");
+                if (strip != null && keep != null) { strip.intValue = 1; keep.boolValue = true; so.ApplyModifiedProperties(); }
+            }
             AssetDatabase.SaveAssets();
+        }
+
+        public static void Android()
+        {
+            Prepare();
 
             PlayerSettings.companyName = "G41US";
             PlayerSettings.productName = "Pitchside";
@@ -71,18 +104,7 @@ namespace Pitchside.EditorTools
             if (!path.EndsWith(".apk")) path += ".apk";
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
 
-            var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
-            {
-                scenes = new[] { "Assets/Scenes/Main.unity" },
-                locationPathName = path,
-                target = BuildTarget.Android,
-                options = BuildOptions.None
-            });
-            if (report.summary.result != BuildResult.Succeeded)
-            {
-                Debug.LogError("Build failed: " + report.summary.result);
-                EditorApplication.Exit(1);
-            }
+            Run(new BuildPlayerOptions { scenes = new[] { "Assets/Scenes/Main.unity" }, locationPathName = path, target = BuildTarget.Android });
         }
     }
 }

@@ -12,6 +12,7 @@ namespace Pitchside
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
         {
+            new GameObject("Diagnostics").AddComponent<Diagnostics>();
             Application.targetFrameRate = 60;
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
             QualitySettings.shadows = ShadowQuality.All;
@@ -43,6 +44,7 @@ namespace Pitchside
             var match = new GameObject("Match").AddComponent<Match>();
             match.Init(ball, cam);
             new GameObject("HUD").AddComponent<Hud>();
+            Debug.Log("PITCHSIDE BOOT OK");
         }
 
         public static Material Mat(Color c, float smooth = 0.15f)
@@ -288,6 +290,46 @@ namespace Pitchside
             var lookT = new Vector3(b.x, 0f, b.z * 0.7f);
             look = Vector3.Lerp(look, lookT, 1f - Mathf.Exp(-4f * Time.deltaTime));
             transform.rotation = Quaternion.LookRotation(look - transform.position);
+        }
+    }
+
+    // Shows the first error on screen so a failed start isn't just a black screen.
+    // In CI, -smoketest lets the AI play for a while and then quits.
+    public class Diagnostics : MonoBehaviour
+    {
+        string error;
+        float quitAt = -1;
+        GUIStyle style;
+
+        void Awake()
+        {
+            DontDestroyOnLoad(gameObject);
+            Application.logMessageReceived += (msg, stack, type) =>
+            {
+                if (error == null && (type == LogType.Exception || type == LogType.Error || type == LogType.Assert))
+                    error = msg + "\n" + stack;
+            };
+            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-smoketest") >= 0) quitAt = 40f;
+        }
+
+        void Update()
+        {
+            if (quitAt < 0 || Time.realtimeSinceStartup < quitAt) return;
+            var m = Match.I;
+            Debug.Log(m ? $"PITCHSIDE SMOKE minute={m.Minute:0} score={m.home.score}-{m.away.score} ball={m.ball.transform.position}" : "PITCHSIDE SMOKE no match");
+            Application.Quit(error == null && m ? 0 : 1);
+            quitAt = float.MaxValue;
+        }
+
+        void OnGUI()
+        {
+            if (error == null) return;
+            if (style == null) style = new GUIStyle(GUI.skin.label) { fontSize = Mathf.Max(18, Screen.height / 40), wordWrap = true, normal = { textColor = Color.white } };
+            var r = new Rect(20, 20, Screen.width - 40, Screen.height / 2f);
+            GUI.color = new Color(0.8f, 0.1f, 0.1f, 0.9f);
+            GUI.DrawTexture(r, Texture2D.whiteTexture);
+            GUI.color = Color.white;
+            GUI.Label(new Rect(r.x + 12, r.y + 12, r.width - 24, r.height - 24), "Error (screenshot this):\n" + error, style);
         }
     }
 }
