@@ -1,0 +1,520 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Pitchside
+{
+    public class Team
+    {
+        public string code;
+        public int dir;           // +1 attacks the +x goal
+        public bool user;
+        public Color shirt, shorts, socks, keeperColor;
+        public readonly List<Player> players = new List<Player>();
+        public Player keeper;
+        public Team opp;
+        public int score;
+    }
+
+    public class Match : MonoBehaviour
+    {
+        public static Match I;
+        public const float HalfL = 52.5f, HalfW = 34f, GoalHalf = 3.66f, GoalH = 2.44f;
+        public const float MatchSeconds = 360f; // 6 real minutes = 90 match minutes
+
+        public Ball ball;
+        public Team home, away;
+        public Player controlled;
+        public float clock;
+        public bool over, paused;
+        public string banner;
+        public System.Action changed;
+
+        // Input from the HUD.
+        public Vector2 stick;
+        public bool sprintHeld;
+
+        Camera cam;
+        Transform marker;
+        float freezeUntil, switchTimer, bannerUntil;
+        Team pendingKickoff;
+
+        // 4-4-2. x: -1 own goal line .. 0 halfway; z: -1..1 across.
+        static readonly Vector2[] Shape =
+        {
+            new Vector2(-0.97f, 0f),
+            new Vector2(-0.68f, -0.72f), new Vector2(-0.72f, -0.25f), new Vector2(-0.72f, 0.25f), new Vector2(-0.68f, 0.72f),
+            new Vector2(-0.38f, -0.7f), new Vector2(-0.42f, -0.22f), new Vector2(-0.42f, 0.22f), new Vector2(-0.38f, 0.7f),
+            new Vector2(-0.12f, -0.2f), new Vector2(-0.1f, 0.22f)
+        };
+
+        public bool Frozen => Time.time < freezeUntil || over;
+        public float Minute => Mathf.Min(90f, clock / MatchSeconds * 90f);
+
+        public void Init(Ball b, Camera c)
+        {
+            I = this;
+            ball = b;
+            cam = c;
+            home = new Team { code = "PIT", dir = 1, user = true, shirt = new Color(0.78f, 0.08f, 0.1f), shorts = Color.white, socks = new Color(0.78f, 0.08f, 0.1f), keeperColor = new Color(0.15f, 0.7f, 0.3f) };
+            away = new Team { code = "RIV", dir = -1, shirt = new Color(0.1f, 0.22f, 0.7f), shorts = new Color(0.1f, 0.12f, 0.2f), socks = Color.white, keeperColor = new Color(0.95f, 0.55f, 0.1f) };
+            home.opp = away;
+            away.opp = home;
+            foreach (var t in new[] { home, away })
+                for (int i = 0; i < Shape.Length; i++)
+                {
+                    var p = Player.Create(t, Shape[i], i == 0);
+                    t.players.Add(p);
+                    if (i == 0) t.keeper = p;
+                }
+
+            var m = World.Box("Marker", Vector3.zero, new Vector3(0.35f, 0.35f, 0.35f), World.Mat(new Color(1f, 0.85f, 0.1f), 0.6f), null, false, false);
+            marker = m.transform;
+            Kickoff(home);
+        }
+
+        public void Restart()
+        {
+            home.score = away.score = 0;
+            clock = 0;
+            over = false;
+            paused = false;
+            Time.timeScale = 1;
+            banner = null;
+            pendingKickoff = null;
+            Kickoff(home);
+        }
+
+        void Kickoff(Team taker)
+        {
+            foreach (var t in new[] { home, away })
+                foreach (var p in t.players)
+                {
+                    var pos = new Vector3(p.slot.x * HalfL * t.dir, 0, p.slot.y * HalfW * 0.82f);
+                    p.Teleport(pos, new Vector3(t.dir, 0, 0));
+                }
+            ball.Place(new Vector3(0, Ball.Radius, 0));
+            var kicker = taker.players[10];
+            kicker.Teleport(new Vector3(-0.6f * taker.dir, 0, 0), new Vector3(taker.dir, 0, 0));
+            ball.Take(kicker);
+            if (taker.user) controlled = kicker;
+            else controlled = Nearest(home.players, ball.transform.position, true);
+            freezeUntil = Time.time + 1.2f;
+            changed?.Invoke();
+        }
+
+        void Update()
+        {
+            if (paused) return;
+            float dt = Time.deltaTime;
+            if (Time.time > bannerUntil && !over) banner = null;
+
+            if (pendingKickoff != null && Time.time >= freezeUntil)
+            {
+                var t = pendingKickoff;
+                pendingKickoff = null;
+                Kickoff(t);
+            }
+
+            if (Frozen)
+            {
+                foreach (var p in AllPlayers()) p.Move(Vector3.zero, false);
+                return;
+            }
+
+            clock += dt;
+            if (clock >= MatchSeconds)
+            {
+                over = true;
+                banner = "FULL TIME";
+                changed?.Invoke();
+                return;
+            }
+
+            UpdateControlled();
+            Think(home);
+            Think(away);
+            UserMove();
+            LoosePickup();
+            CheckOut();
+        }
+
+        void LateUpdate()
+        {
+            if (controlled) marker.position = controlled.transform.position + Vector3.up * (2.45f + Mathf.Sin(Time.time * 5f) * 0.08f);
+            marker.rotation = Quaternion.Euler(45, Time.time * 90f, 45);
+        }
+
+        IEnumerable<Player> AllPlayers()
+        {
+            foreach (var p in home.players) yield return p;
+            foreach (var p in away.players) yield return p;
+        }
+
+        // ---------- User ----------
+
+        Vector3 StickWorld()
+        {
+            var v = stick;
+            v += new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical"));
+            v = Vector2.ClampMagnitude(v, 1f);
+            var right = cam.transform.right; right.y = 0; right.Normalize();
+            var fwd = Vector3.Cross(right, Vector3.up);
+            return right * v.x + fwd * v.y;
+        }
+
+        void UserMove()
+        {
+            if (!controlled) return;
+            controlled.Move(StickWorld(), sprintHeld || Input.GetKey(KeyCode.LeftShift));
+            if (Input.GetKeyDown(KeyCode.J)) PassPressed();
+            if (Input.GetKeyUp(KeyCode.Space)) ShootReleased(1f);
+            if (Input.GetKeyDown(KeyCode.Q)) SwitchPressed();
+        }
+
+        void UpdateControlled()
+        {
+            if (ball.owner && ball.owner.team == home) { if (!ball.owner.isKeeper) controlled = ball.owner; return; }
+            switchTimer -= Time.deltaTime;
+            var b = ball.transform.position;
+            var best = Nearest(home.players, b, true);
+            if (!controlled || controlled.isKeeper) { controlled = best; return; }
+            // Auto-switch only on loose balls; when the opponent has it, the user chooses.
+            if (!ball.owner && switchTimer <= 0 && best != controlled && Flat(best.transform.position - b) + 3f < Flat(controlled.transform.position - b))
+            {
+                controlled = best;
+                switchTimer = 0.6f;
+            }
+        }
+
+        public void SwitchPressed()
+        {
+            if (Frozen || ball.owner && ball.owner.team == home) return;
+            var b = ball.transform.position;
+            Player best = null;
+            float bd = float.MaxValue;
+            foreach (var p in home.players)
+            {
+                if (p == controlled || p.isKeeper) continue;
+                float d = Flat(p.transform.position - b);
+                if (d < bd) { bd = d; best = p; }
+            }
+            if (best) controlled = best;
+            switchTimer = 1f;
+        }
+
+        public void PassPressed()
+        {
+            if (Frozen || !controlled) return;
+            if (controlled.HasBall)
+            {
+                var pref = StickWorld();
+                if (pref.sqrMagnitude < 0.09f) pref = controlled.transform.forward;
+                var mate = BestPass(controlled, pref.normalized, 4f);
+                if (mate)
+                {
+                    Pass(controlled, mate);
+                    controlled = mate;
+                    switchTimer = 1.2f;
+                }
+            }
+            else TryTackle(controlled, 2.1f, 0.55f);
+        }
+
+        public void ShootReleased(float power)
+        {
+            if (Frozen || !controlled || !controlled.HasBall) return;
+            var s = stick.y + Input.GetAxisRaw("Vertical");
+            Shoot(controlled, Mathf.Clamp(power, 0.25f, 1f), Mathf.Clamp(s, -1f, 1f));
+        }
+
+        // ---------- AI ----------
+
+        void Think(Team t)
+        {
+            var b = ball.transform.position;
+            bool ours = ball.owner && ball.owner.team == t;
+            Player chaser = null;
+            if (!ours)
+            {
+                var aim = ball.owner ? ball.owner.transform.position : b + ball.rb.velocity * 0.3f;
+                float bd = float.MaxValue;
+                foreach (var p in t.players)
+                {
+                    if (p.isKeeper || (t.user && p == controlled)) continue;
+                    float d = Flat(p.transform.position - aim);
+                    if (d < bd) { bd = d; chaser = p; }
+                }
+                if (t.user && bd > 14f) chaser = null; // the user does the pressing
+            }
+
+            foreach (var p in t.players)
+            {
+                if (t.user && p == controlled) continue;
+                if (p.isKeeper) Keeper(p);
+                else if (ball.owner == p) Carry(p);
+                else if (p == chaser) Chase(p);
+                else Position(p);
+            }
+        }
+
+        void Chase(Player p)
+        {
+            var aim = ball.owner ? ball.owner.transform.position : ball.transform.position + ball.rb.velocity * 0.3f;
+            var d = aim - p.transform.position; d.y = 0;
+            p.Move(d.normalized * Mathf.Clamp01(d.magnitude), d.magnitude > 4f);
+            if (ball.owner && ball.owner.team != p.team) TryTackle(p, 1.3f, 0.3f);
+        }
+
+        void Position(Player p)
+        {
+            var target = FormationTarget(p);
+            var d = target - p.transform.position; d.y = 0;
+            float m = d.magnitude;
+            p.Move(m > 1f ? d / m * Mathf.Clamp01(m / 3f) : Vector3.zero, m > 10f);
+        }
+
+        Vector3 FormationTarget(Player p)
+        {
+            var t = p.team;
+            var b = ball.transform.position;
+            bool attacking = ball.owner && ball.owner.team == t;
+            float prog = Mathf.Clamp(b.x * t.dir / HalfL, -1f, 1f);
+            float x = Mathf.Clamp(p.slot.x + 0.25f + prog * 0.5f + (attacking ? 0.2f : 0f), -0.9f, 0.85f);
+            float z = Mathf.Clamp(p.slot.y * HalfW * 0.78f + b.z * 0.3f, -HalfW + 2f, HalfW - 2f);
+            return new Vector3(x * HalfL * t.dir, 0, z);
+        }
+
+        void Carry(Player p)
+        {
+            var t = p.team;
+            var pos = p.transform.position;
+            var toGoal = new Vector3(HalfL * t.dir, 0, 0) - pos; toGoal.y = 0;
+            float dg = toGoal.magnitude;
+            var near = Nearest(t.opp.players, pos, false);
+            float dOpp = Flat(near.transform.position - pos);
+
+            if (p.decide <= 0)
+            {
+                p.decide = Random.Range(0.35f, 0.7f);
+                if (dg < 23f && Random.value < 0.55f) { Shoot(p, Random.Range(0.5f, 1f), Random.Range(-0.9f, 0.9f)); return; }
+                if ((dOpp < 3.5f && Random.value < 0.75f) || Random.value < 0.12f)
+                {
+                    var mate = BestPass(p, toGoal.normalized, 1.5f);
+                    if (mate) { Pass(p, mate); return; }
+                }
+            }
+            var dir = toGoal.normalized;
+            if (dOpp < 6f)
+            {
+                var away = pos - near.transform.position; away.y = 0;
+                dir = (dir + away.normalized * 0.7f).normalized;
+            }
+            p.Move(dir, dOpp > 4f);
+        }
+
+        void Keeper(Player k)
+        {
+            var t = k.team;
+            float gx = -HalfL * t.dir;
+            var b = ball.transform.position;
+            if (ball.owner == k)
+            {
+                k.Move(Vector3.zero, false);
+                if (k.decide <= 0)
+                {
+                    var mate = BestPass(k, new Vector3(t.dir, 0, 0), 1f);
+                    if (mate) Pass(k, mate);
+                    k.decide = 0.5f;
+                }
+                return;
+            }
+
+            float bx = Mathf.Abs(b.x - gx);
+            bool inBox = bx < 16.5f && Mathf.Abs(b.z) < 20f;
+            Vector3 target;
+            if (inBox && !ball.owner && ball.rb.velocity.magnitude < 9f && Nearest(AllPlayers(), b, false) == k)
+                target = b;
+            else
+            {
+                float outBy = Mathf.Lerp(1f, 6f, Mathf.InverseLerp(45f, 10f, bx));
+                target = new Vector3(gx + outBy * t.dir, 0, Mathf.Clamp(b.z * 0.35f, -3f, 3f));
+            }
+            var d = target - k.transform.position; d.y = 0;
+            k.Move(d.magnitude > 0.3f ? d.normalized * Mathf.Clamp01(d.magnitude / 2f) : Vector3.zero, true);
+
+            if (ball.owner || Time.time < k.saveLock || !ball.CanTake(k)) return;
+            var rel = b - k.transform.position;
+            if (new Vector2(rel.x, rel.z).magnitude < 2.2f && b.y < 2.7f)
+            {
+                k.saveLock = Time.time + 0.8f;
+                float sp = ball.rb.velocity.magnitude;
+                float chance = Mathf.Clamp(1.05f - (sp - 12f) * 0.035f, 0.35f, 0.97f);
+                if (Random.value < chance)
+                {
+                    ball.Take(k);
+                    k.decide = 1.2f;
+                }
+                else ball.rb.velocity *= 0.8f;
+            }
+        }
+
+        // ---------- Actions ----------
+
+        Player BestPass(Player from, Vector3 pref, float alignWeight)
+        {
+            var t = from.team;
+            var pos = from.transform.position;
+            Player best = null;
+            float bestScore = -999f;
+            foreach (var m in t.players)
+            {
+                if (m == from || m.isKeeper) continue;
+                var v = m.transform.position - pos; v.y = 0;
+                float d = v.magnitude;
+                if (d < 5f || d > 48f) continue;
+                float score = Vector3.Dot(v / d, pref) * alignWeight + v.x * t.dir * 0.035f - d * 0.01f;
+                float open = 99f;
+                foreach (var o in t.opp.players)
+                {
+                    var op = o.transform.position;
+                    open = Mathf.Min(open, Flat(op - m.transform.position));
+                    if (DistToSegment(op, pos, m.transform.position) < 1.4f) score -= 2.5f;
+                }
+                score += Mathf.Min(open, 8f) * 0.25f;
+                if (score > bestScore) { bestScore = score; best = m; }
+            }
+            return best;
+        }
+
+        void Pass(Player from, Player to)
+        {
+            var target = to.transform.position + to.velocity * 0.5f;
+            var v = target - from.transform.position; v.y = 0;
+            float d = v.magnitude;
+            float speed = Mathf.Min(5f + d * 0.55f, 28f);
+            var vel = v / d * speed + Vector3.up * (d > 25f ? d * 0.22f : 0.4f);
+            from.transform.rotation = Quaternion.LookRotation(v);
+            ball.Kick(vel);
+        }
+
+        void Shoot(Player p, float power, float aim)
+        {
+            var t = p.team;
+            var pos = ball.transform.position;
+            float dist = Flat(new Vector3(HalfL * t.dir, 0, 0) - pos);
+            float spread = Random.Range(-1f, 1f) * (0.8f + (1f - power) * 1.2f + dist * 0.04f);
+            var target = new Vector3(HalfL * t.dir, Random.Range(0.25f, 0.9f + power * 1.3f), Mathf.Clamp(aim * 3.1f + spread, -5f, 5f));
+            float speed = 17f + power * 13f;
+            var flat = target - pos; flat.y = 0;
+            float time = flat.magnitude / speed;
+            float vy = (target.y - pos.y + 0.5f * 9.81f * time * time) / time;
+            p.transform.rotation = Quaternion.LookRotation(flat);
+            ball.Kick(flat.normalized * speed + Vector3.up * vy);
+        }
+
+        void TryTackle(Player p, float reach, float chance)
+        {
+            var owner = ball.owner;
+            if (!owner || owner.isKeeper || owner.team == p.team || p.tackleCd > 0) return;
+            if (Flat(owner.transform.position - p.transform.position) > reach) return;
+            p.tackleCd = 1.3f;
+            if (Random.value < chance)
+            {
+                owner.stunUntil = Time.time + 0.6f;
+                ball.Take(p);
+                if (p.team.user) controlled = p;
+            }
+        }
+
+        void LoosePickup()
+        {
+            if (ball.owner) return;
+            var b = ball.transform.position;
+            if (b.y > 1f) return;
+            Player best = null;
+            float bd = 0.85f;
+            foreach (var p in AllPlayers())
+            {
+                if (p.isKeeper || Time.time < p.stunUntil || !ball.CanTake(p)) continue;
+                float d = Flat(p.transform.position + p.transform.forward * 0.35f - b);
+                if (d < bd) { bd = d; best = p; }
+            }
+            if (best)
+            {
+                ball.Take(best);
+                if (best.team.user) controlled = best;
+            }
+        }
+
+        // ---------- Rules ----------
+
+        void CheckOut()
+        {
+            var b = ball.transform.position;
+            if (Mathf.Abs(b.x) > HalfL + Ball.Radius)
+            {
+                int side = b.x > 0 ? 1 : -1;
+                Team scorer = home.dir == side ? home : away;
+                if (Mathf.Abs(b.z) < GoalHalf && b.y < GoalH) { Goal(scorer); return; }
+                Team defending = scorer.opp;
+                if (ball.lastTouch && ball.lastTouch.team == defending)
+                    SetPiece(scorer, new Vector3(side * (HalfL - 0.4f), 0, Mathf.Sign(b.z) * (HalfW - 0.4f)), null);
+                else
+                    SetPiece(defending, new Vector3(side * (HalfL - 5.5f), 0, 0), defending.keeper);
+            }
+            else if (Mathf.Abs(b.z) > HalfW + Ball.Radius)
+            {
+                Team t = ball.lastTouch ? ball.lastTouch.team.opp : home;
+                SetPiece(t, new Vector3(Mathf.Clamp(b.x, -HalfL + 1f, HalfL - 1f), 0, Mathf.Sign(b.z) * (HalfW - 0.3f)), null);
+            }
+        }
+
+        void SetPiece(Team t, Vector3 spot, Player taker)
+        {
+            if (!taker) taker = Nearest(t.players, spot, true);
+            var face = new Vector3(-spot.x * 0.3f, 0, -spot.z);
+            if (face.sqrMagnitude < 0.01f) face = new Vector3(t.dir, 0, 0);
+            taker.Teleport(spot, face);
+            ball.Take(taker);
+            ball.transform.position = spot + taker.transform.forward * 0.55f + Vector3.up * Ball.Radius;
+            taker.decide = 0.6f;
+            if (t.user) controlled = taker;
+            freezeUntil = Time.time + 0.7f;
+        }
+
+        void Goal(Team scorer)
+        {
+            scorer.score++;
+            banner = "GOAL!";
+            bannerUntil = Time.time + 2.6f;
+            freezeUntil = Time.time + 2.6f;
+            pendingKickoff = scorer.opp;
+            changed?.Invoke();
+        }
+
+        // ---------- Helpers ----------
+
+        static float Flat(Vector3 v) => new Vector2(v.x, v.z).magnitude;
+
+        static float DistToSegment(Vector3 p, Vector3 a, Vector3 b)
+        {
+            var ab = b - a; ab.y = 0;
+            var ap = p - a; ap.y = 0;
+            float t = Mathf.Clamp01(Vector3.Dot(ap, ab) / Mathf.Max(ab.sqrMagnitude, 0.001f));
+            return Flat(ap - ab * t);
+        }
+
+        static Player Nearest(IEnumerable<Player> list, Vector3 pos, bool skipKeeper)
+        {
+            Player best = null;
+            float bd = float.MaxValue;
+            foreach (var p in list)
+            {
+                if (skipKeeper && p.isKeeper) continue;
+                float d = Flat(p.transform.position - pos);
+                if (d < bd) { bd = d; best = p; }
+            }
+            return best;
+        }
+    }
+}

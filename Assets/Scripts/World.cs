@@ -1,0 +1,293 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Pitchside
+{
+    // Builds the whole game at startup: no hand-made scene or prefabs needed.
+    public static class World
+    {
+        static Material baseMat;
+        static readonly Dictionary<Color, Material> cache = new Dictionary<Color, Material>();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Boot()
+        {
+            Application.targetFrameRate = 60;
+            Screen.sleepTimeout = SleepTimeout.NeverSleep;
+            QualitySettings.shadows = ShadowQuality.All;
+            QualitySettings.shadowResolution = ShadowResolution.VeryHigh;
+            QualitySettings.shadowDistance = 170f;
+            QualitySettings.shadowCascades = 2;
+            QualitySettings.antiAliasing = 4;
+
+            baseMat = Resources.Load<Material>("Std");
+            if (baseMat == null) baseMat = new Material(Shader.Find("Standard"));
+
+            Lighting();
+            Pitch();
+            Goal(1);
+            Goal(-1);
+            Stadium();
+
+            var ball = Ball.Create();
+            var cam = new GameObject("Broadcast Camera").AddComponent<Camera>();
+            cam.tag = "MainCamera";
+            cam.fieldOfView = 30f;
+            cam.nearClipPlane = 1f;
+            cam.farClipPlane = 400f;
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0.52f, 0.68f, 0.88f);
+            cam.transform.position = new Vector3(0, 24, -46);
+            cam.gameObject.AddComponent<BroadcastCam>().target = ball.transform;
+
+            var match = new GameObject("Match").AddComponent<Match>();
+            match.Init(ball, cam);
+            new GameObject("HUD").AddComponent<Hud>();
+        }
+
+        public static Material Mat(Color c, float smooth = 0.15f)
+        {
+            if (cache.TryGetValue(c, out var m)) return m;
+            m = new Material(baseMat) { color = c };
+            m.SetFloat("_Glossiness", smooth);
+            cache[c] = m;
+            return m;
+        }
+
+        public static GameObject Box(string name, Vector3 pos, Vector3 size, Material m, Transform parent = null, bool collider = false, bool shadows = true)
+        {
+            var g = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            g.name = name;
+            if (parent) g.transform.SetParent(parent, false);
+            g.transform.localPosition = pos;
+            g.transform.localScale = size;
+            var r = g.GetComponent<Renderer>();
+            r.sharedMaterial = m;
+            r.shadowCastingMode = shadows ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
+            if (!collider) Object.Destroy(g.GetComponent<Collider>());
+            return g;
+        }
+
+        static void Lighting()
+        {
+            var sun = new GameObject("Sun").AddComponent<Light>();
+            sun.type = LightType.Directional;
+            sun.color = new Color(1f, 0.95f, 0.86f);
+            sun.intensity = 1.25f;
+            sun.shadows = LightShadows.Soft;
+            sun.shadowStrength = 0.8f;
+            // Low sun from the far side: the main stand throws its shadow across the pitch like a TV broadcast.
+            sun.transform.rotation = Quaternion.Euler(34f, 200f, 0f);
+            RenderSettings.sun = sun;
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.55f, 0.62f, 0.75f);
+            RenderSettings.ambientEquatorColor = new Color(0.42f, 0.48f, 0.44f);
+            RenderSettings.ambientGroundColor = new Color(0.22f, 0.27f, 0.22f);
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.Linear;
+            RenderSettings.fogColor = new Color(0.6f, 0.7f, 0.82f);
+            RenderSettings.fogStartDistance = 120f;
+            RenderSettings.fogEndDistance = 320f;
+        }
+
+        static Texture2D GrassTexture()
+        {
+            const int n = 256;
+            var t = new Texture2D(n, n, TextureFormat.RGBA32, true);
+            var light = new Color(0.27f, 0.52f, 0.19f);
+            var dark = new Color(0.21f, 0.43f, 0.15f);
+            var px = new Color[n * n];
+            for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                var c = x < n / 2 ? light : dark;
+                float noise = (Mathf.PerlinNoise(x * 0.11f, y * 0.11f) - 0.5f) * 0.06f + (Random.value - 0.5f) * 0.05f;
+                px[y * n + x] = new Color(c.r + noise, c.g + noise * 1.4f, c.b + noise, 1);
+            }
+            t.SetPixels(px);
+            t.Apply(true);
+            t.wrapMode = TextureWrapMode.Repeat;
+            t.filterMode = FilterMode.Trilinear;
+            t.anisoLevel = 8;
+            return t;
+        }
+
+        static void Pitch()
+        {
+            var root = new GameObject("Pitch").transform;
+            var outer = GameObject.CreatePrimitive(PrimitiveType.Plane);
+            outer.name = "Surround";
+            outer.transform.localScale = new Vector3(30, 1, 22);
+            outer.transform.position = new Vector3(0, -0.02f, 0);
+            outer.GetComponent<Renderer>().sharedMaterial = Mat(new Color(0.2f, 0.36f, 0.16f));
+
+            var grass = GameObject.CreatePrimitive(PrimitiveType.Plane);
+            grass.name = "Grass";
+            grass.transform.SetParent(root);
+            grass.transform.localScale = new Vector3(12.6f, 1, 8.6f); // 126 x 86 m, the ball physics floor
+            var gm = new Material(baseMat) { mainTexture = GrassTexture() };
+            gm.SetFloat("_Glossiness", 0.12f);
+            gm.mainTextureScale = new Vector2(126f / 10.5f, 1); // 2 mowing stripes per 10.5 m (20 across the pitch)
+            gm.mainTextureOffset = new Vector2(0.5f, 0);
+            grass.GetComponent<Renderer>().sharedMaterial = gm;
+            grass.GetComponent<Collider>().material = new PhysicMaterial { bounciness = 0.55f, dynamicFriction = 0.5f, staticFriction = 0.5f, bounceCombine = PhysicMaterialCombine.Maximum };
+
+            var white = Mat(new Color(0.95f, 0.95f, 0.95f), 0.05f);
+            float L = Match.HalfL, W = Match.HalfW;
+            lineRoot = root;
+            lineMat = white;
+            Rect(-L, L, -W, W);
+            Line(new Vector3(0, 0, -W), new Vector3(0, 0, W));
+            Arc(Vector3.zero, 9.15f, 0, 360, 48);
+            foreach (var s in new[] { -1f, 1f })
+            {
+                Rect(s * L, s * (L - 16.5f), -20.16f, 20.16f);
+                Rect(s * L, s * (L - 5.5f), -9.16f, 9.16f);
+                var spot = new Vector3(s * (L - 11f), 0, 0);
+                Box("Spot", spot + Vector3.up * 0.006f, new Vector3(0.3f, 0.01f, 0.3f), white, root, false, false);
+                // Penalty arc: only the part outside the box.
+                float half = Mathf.Acos(5.5f / 9.15f) * Mathf.Rad2Deg;
+                if (s > 0) Arc(spot, 9.15f, 180 - half, 180 + half, 14); else Arc(spot, 9.15f, -half, half, 14);
+            }
+            Box("Spot", new Vector3(0, 0.006f, 0), new Vector3(0.3f, 0.01f, 0.3f), white, root, false, false);
+        }
+
+        static Transform lineRoot;
+        static Material lineMat;
+
+        static void Line(Vector3 a, Vector3 b)
+        {
+            var mid = (a + b) / 2;
+            var len = Vector3.Distance(a, b);
+            var g = Box("Line", new Vector3(mid.x, 0.006f, mid.z), new Vector3(0.12f, 0.01f, len + 0.12f), lineMat, lineRoot, false, false);
+            g.transform.rotation = Quaternion.LookRotation(b - a);
+        }
+
+        static void Rect(float x0, float x1, float z0, float z1)
+        {
+            Line(new Vector3(x0, 0, z0), new Vector3(x1, 0, z0));
+            Line(new Vector3(x1, 0, z0), new Vector3(x1, 0, z1));
+            Line(new Vector3(x1, 0, z1), new Vector3(x0, 0, z1));
+            Line(new Vector3(x0, 0, z1), new Vector3(x0, 0, z0));
+        }
+
+        static void Arc(Vector3 c, float r, float from, float to, int seg)
+        {
+            for (int i = 0; i < seg; i++)
+            {
+                float a0 = Mathf.Lerp(from, to, i / (float)seg) * Mathf.Deg2Rad, a1 = Mathf.Lerp(from, to, (i + 1) / (float)seg) * Mathf.Deg2Rad;
+                Line(c + new Vector3(Mathf.Cos(a0), 0, Mathf.Sin(a0)) * r, c + new Vector3(Mathf.Cos(a1), 0, Mathf.Sin(a1)) * r);
+            }
+        }
+
+        static void Goal(int side)
+        {
+            var root = new GameObject("Goal").transform;
+            float x = side * Match.HalfL;
+            var white = Mat(Color.white, 0.6f);
+            var net = Mat(new Color(0.85f, 0.85f, 0.85f), 0f);
+            float h = Match.GoalH, w = Match.GoalHalf, d = 2f;
+            Box("Post", new Vector3(x + side * 0.06f, h / 2, -w - 0.06f), new Vector3(0.12f, h, 0.12f), white, root, true);
+            Box("Post", new Vector3(x + side * 0.06f, h / 2, w + 0.06f), new Vector3(0.12f, h, 0.12f), white, root, true);
+            Box("Bar", new Vector3(x + side * 0.06f, h + 0.06f, 0), new Vector3(0.12f, 0.12f, 2 * w + 0.24f), white, root, true);
+            // Net drawn as thin strings.
+            for (float z = -w; z <= w + 0.01f; z += 0.5f)
+            {
+                Box("Net", new Vector3(x + side * d, h * 0.45f, z), new Vector3(0.025f, h * 0.9f, 0.025f), net, root, false, false);
+                var top = Box("Net", new Vector3(x + side * d / 2, h - 0.1f, z), new Vector3(d, 0.025f, 0.025f), net, root, false, false);
+                top.transform.rotation = Quaternion.Euler(0, 0, side * -9f);
+            }
+            for (float y = 0.3f; y < h; y += 0.5f)
+            {
+                Box("Net", new Vector3(x + side * d, y * 0.9f, 0), new Vector3(0.025f, 0.025f, 2 * w), net, root, false, false);
+                Box("Net", new Vector3(x + side * d / 2, y, -w), new Vector3(d, 0.025f, 0.025f), net, root, false, false);
+                Box("Net", new Vector3(x + side * d / 2, y, w), new Vector3(d, 0.025f, 0.025f), net, root, false, false);
+            }
+        }
+
+        static Material CrowdMaterial()
+        {
+            const int w = 256, h = 128;
+            var t = new Texture2D(w, h, TextureFormat.RGBA32, true);
+            Color[] shirts = { new Color(0.8f, 0.1f, 0.12f), Color.white, new Color(0.9f, 0.9f, 0.2f), new Color(0.15f, 0.25f, 0.7f), new Color(0.1f, 0.1f, 0.12f), new Color(0.85f, 0.4f, 0.1f) };
+            var px = new Color[w * h];
+            for (int i = 0; i < px.Length; i++)
+            {
+                int x = i % w, y = i / w;
+                var seat = new Color(0.12f, 0.13f, 0.16f);
+                bool fan = Random.value < 0.78f && (y % 4) != 0;
+                px[i] = fan ? shirts[Random.Range(0, shirts.Length)] * Random.Range(0.55f, 1f) : seat;
+                px[i].a = 1;
+            }
+            t.SetPixels(px);
+            t.Apply(true);
+            t.filterMode = FilterMode.Bilinear;
+            var m = new Material(baseMat) { mainTexture = t };
+            m.SetFloat("_Glossiness", 0f);
+            m.mainTextureScale = new Vector2(6, 1);
+            return m;
+        }
+
+        static void Stand(Transform root, Vector3 center, float length, float depth, float height, float yaw, Material crowd, bool roof)
+        {
+            var s = new GameObject("Stand").transform;
+            s.SetParent(root);
+            s.position = center;
+            s.rotation = Quaternion.Euler(0, yaw, 0);
+            const int tiers = 6;
+            for (int i = 0; i < tiers; i++)
+            {
+                float step = depth / tiers;
+                float y = height * (i + 1) / tiers;
+                Box("Tier", new Vector3(0, y / 2, step * i + step / 2), new Vector3(length, y, step), crowd, s);
+            }
+            var concrete = Mat(new Color(0.55f, 0.56f, 0.6f));
+            Box("Back", new Vector3(0, height * 0.6f, depth + 0.5f), new Vector3(length, height * 1.2f, 1f), concrete, s);
+            if (roof) Box("Roof", new Vector3(0, height * 1.25f, depth * 0.45f), new Vector3(length, 0.8f, depth * 1.1f), Mat(new Color(0.3f, 0.32f, 0.36f), 0.4f), s);
+        }
+
+        static void Stadium()
+        {
+            var root = new GameObject("Stadium").transform;
+            var crowd = CrowdMaterial();
+            Stand(root, new Vector3(0, 0, 41), 130, 22, 20, 0, crowd, true);       // main stand, far side
+            Stand(root, new Vector3(60, 0, 0), 90, 16, 13, 90, crowd, false);     // ends
+            Stand(root, new Vector3(-60, 0, 0), 90, 16, 13, -90, crowd, false);
+            Stand(root, new Vector3(0, -6, -46), 130, 14, 8, 180, crowd, false);   // near side, below the camera line
+
+            // Ad boards in club colours.
+            var a = Mat(new Color(0.05f, 0.35f, 0.85f), 0.5f);
+            var b = Mat(new Color(0.95f, 0.95f, 0.95f), 0.5f);
+            int k = 0;
+            for (float x = -57; x < 57; x += 6, k++)
+            {
+                Box("Ad", new Vector3(x + 3, 0.5f, 38.5f), new Vector3(5.9f, 1f, 0.2f), k % 2 == 0 ? a : b, root);
+                Box("Ad", new Vector3(x + 3, 0.5f, -38.5f), new Vector3(5.9f, 1f, 0.2f), k % 2 == 0 ? b : a, root);
+            }
+            for (float z = -36; z < 36; z += 6, k++)
+            {
+                if (Mathf.Abs(z + 3) < 5) continue; // keep the goal clear
+                Box("Ad", new Vector3(57.5f, 0.5f, z + 3), new Vector3(0.2f, 1f, 5.9f), k % 2 == 0 ? a : b, root);
+                Box("Ad", new Vector3(-57.5f, 0.5f, z + 3), new Vector3(0.2f, 1f, 5.9f), k % 2 == 0 ? b : a, root);
+            }
+        }
+    }
+
+    // High TV-style side camera that tracks the ball.
+    public class BroadcastCam : MonoBehaviour
+    {
+        public Transform target;
+        Vector3 vel, look;
+
+        void LateUpdate()
+        {
+            if (!target) return;
+            var b = target.position;
+            var want = new Vector3(Mathf.Clamp(b.x, -40f, 40f) * 0.9f, 24f, -46f + Mathf.Clamp(b.z, -24f, 24f) * 0.22f);
+            transform.position = Vector3.SmoothDamp(transform.position, want, ref vel, 0.4f);
+            var lookT = new Vector3(b.x, 0f, b.z * 0.7f);
+            look = Vector3.Lerp(look, lookT, 1f - Mathf.Exp(-4f * Time.deltaTime));
+            transform.rotation = Quaternion.LookRotation(look - transform.position);
+        }
+    }
+}
