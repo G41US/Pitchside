@@ -148,7 +148,7 @@ namespace Pitchside
             pos.y = 0;
             transform.position = pos;
 
-            Vector3 face = velocity.sqrMagnitude > 0.2f ? velocity : (Match.I ? Match.I.ball.transform.position - pos : transform.forward);
+            Vector3 face = velocity.sqrMagnitude > 0.2f ? velocity : (Match.I && Match.I.live ? Match.I.ball.transform.position - pos : transform.forward);
             face.y = 0;
             if (face.sqrMagnitude > 0.001f)
                 transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(face), 1f - Mathf.Exp(-12f * dt));

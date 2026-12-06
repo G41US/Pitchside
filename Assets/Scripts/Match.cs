@@ -5,7 +5,7 @@ namespace Pitchside
 {
     public class Team
     {
-        public string code;
+        public string code, name;
         public int dir;           // +1 attacks the +x goal
         public bool user;
         public Color shirt, shorts, socks, keeperColor;
@@ -15,9 +15,27 @@ namespace Pitchside
         public int score;
     }
 
+    public struct Club
+    {
+        public string name, code;
+        public Color shirt, shorts, socks, keeper;
+        public Club(string n, string c, Color sh, Color so, Color sk, Color k) { name = n; code = c; shirt = sh; shorts = so; socks = sk; keeper = k; }
+    }
+
     public class Match : MonoBehaviour
     {
         public static Match I;
+        public static readonly Club[] Clubs =
+        {
+            new Club("Pitchside FC", "PIT", new Color(0.78f, 0.08f, 0.1f), Color.white, new Color(0.78f, 0.08f, 0.1f), new Color(0.15f, 0.7f, 0.3f)),
+            new Club("Riverside United", "RIV", new Color(0.1f, 0.22f, 0.7f), new Color(0.1f, 0.12f, 0.2f), Color.white, new Color(0.95f, 0.55f, 0.1f)),
+            new Club("Lagos Lions", "LAG", new Color(0.05f, 0.5f, 0.25f), Color.white, new Color(0.05f, 0.5f, 0.25f), new Color(0.9f, 0.2f, 0.6f)),
+            new Club("Atlantic City", "ATL", new Color(0.45f, 0.72f, 0.92f), Color.white, new Color(0.45f, 0.72f, 0.92f), new Color(0.95f, 0.85f, 0.1f)),
+            new Club("Northbridge", "NOR", new Color(0.12f, 0.12f, 0.14f), new Color(0.12f, 0.12f, 0.14f), Color.white, new Color(0.2f, 0.8f, 0.9f)),
+            new Club("Crown Royals", "CRO", new Color(0.42f, 0.15f, 0.6f), new Color(0.95f, 0.8f, 0.2f), new Color(0.42f, 0.15f, 0.6f), new Color(0.6f, 0.9f, 0.2f)),
+        };
+        public bool live, penalty;
+        public Player referee, penaltyTaker, lastScorer;
         public const float HalfL = 52.5f, HalfW = 34f, GoalHalf = 3.66f, GoalH = 2.44f;
         public const float MatchSeconds = 360f; // 6 real minutes = 90 match minutes
 
@@ -33,6 +51,12 @@ namespace Pitchside
         static readonly int[] Numbers = { 1, 2, 5, 4, 3, 7, 8, 6, 11, 9, 10 };
         static readonly string[] HomeNames = { "Adeyemi", "Okafor", "Brennan", "Silva", "Mensah", "Ikenna", "Duarte", "Kalu", "Reyes", "Nwosu", "Ekwueme" };
         static readonly string[] AwayNames = { "Larsen", "Moreau", "Haddad", "Novak", "Bauer", "Costa", "Fischer", "Tanaka", "Walsh", "Ibarra", "Kovac" };
+
+        public void Banner(string text, float seconds)
+        {
+            banner = text;
+            bannerUntil = Time.time + seconds;
+        }
 
         public void Event(string text)
         {
@@ -59,7 +83,7 @@ namespace Pitchside
             new Vector2(-0.12f, -0.2f), new Vector2(-0.1f, 0.22f)
         };
 
-        public bool Frozen => Time.time < freezeUntil || over;
+        public bool Frozen => !live || Time.time < freezeUntil || over;
         public float Minute => Mathf.Min(90f, clock / MatchSeconds * 90f);
 
         public void Init(Ball b, Camera c)
@@ -67,8 +91,16 @@ namespace Pitchside
             I = this;
             ball = b;
             cam = c;
-            home = new Team { code = "PIT", dir = 1, user = true, shirt = new Color(0.78f, 0.08f, 0.1f), shorts = Color.white, socks = new Color(0.78f, 0.08f, 0.1f), keeperColor = new Color(0.15f, 0.7f, 0.3f) };
-            away = new Team { code = "RIV", dir = -1, shirt = new Color(0.1f, 0.22f, 0.7f), shorts = new Color(0.1f, 0.12f, 0.2f), socks = Color.white, keeperColor = new Color(0.95f, 0.55f, 0.1f) };
+        }
+
+        static Team MakeTeam(Club c, int dir, bool user) =>
+            new Team { name = c.name, code = c.code, dir = dir, user = user, shirt = c.shirt, shorts = c.shorts, socks = c.socks, keeperColor = c.keeper };
+
+        // Builds both squads and the referee for the chosen clubs; play starts with StartPlay().
+        public void Setup(int homeClub, int awayClub)
+        {
+            home = MakeTeam(Clubs[homeClub], 1, true);
+            away = MakeTeam(Clubs[awayClub], -1, false);
             home.opp = away;
             away.opp = home;
             foreach (var t in new[] { home, away })
@@ -90,6 +122,28 @@ namespace Pitchside
             r.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             r.transform.localScale = new Vector3(1.3f, 0.005f, 1.3f);
             ring = r.transform;
+
+            var refKit = new Team { code = "REF", shirt = new Color(0.95f, 0.85f, 0.1f), shorts = new Color(0.08f, 0.08f, 0.1f), socks = new Color(0.08f, 0.08f, 0.1f), keeperColor = Color.black };
+            referee = Player.Create(refKit, Vector2.zero, false);
+            referee.playerName = "Referee";
+            LineUp();
+        }
+
+        // Both teams side by side on the halfway line, facing the main camera.
+        public void LineUp()
+        {
+            for (int k = 0; k < 11; k++)
+            {
+                home.players[k].Teleport(new Vector3(-1.6f - k * 1.3f, 0, -2f), Vector3.back);
+                away.players[k].Teleport(new Vector3(1.6f + k * 1.3f, 0, -2f), Vector3.back);
+            }
+            referee.Teleport(new Vector3(0, 0, -2f), Vector3.back);
+            ball.Place(new Vector3(0, Ball.Radius, -1.2f));
+        }
+
+        public void StartPlay()
+        {
+            live = true;
             Kickoff(home);
         }
 
@@ -103,6 +157,8 @@ namespace Pitchside
             Time.timeScale = 1;
             banner = null;
             pendingKickoff = null;
+            penalty = false;
+            live = true;
             Kickoff(home);
         }
 
@@ -139,9 +195,12 @@ namespace Pitchside
 
             if (Frozen)
             {
+                if (home == null) return;
                 foreach (var p in AllPlayers()) p.Move(Vector3.zero, false);
+                referee.Move(Vector3.zero, false);
                 return;
             }
+            Referee();
 
             clock += dt;
             if (clock >= MatchSeconds)
@@ -152,6 +211,12 @@ namespace Pitchside
                 return;
             }
 
+            if (penalty)
+            {
+                PenaltyThink();
+                CheckOut();
+                return;
+            }
             UpdateControlled();
             Think(home);
             Think(away);
@@ -162,6 +227,7 @@ namespace Pitchside
 
         void LateUpdate()
         {
+            if (!marker) return;
             if (controlled)
             {
                 marker.position = controlled.transform.position + Vector3.up * (2.2f + Mathf.Sin(Time.time * 5f) * 0.06f);
@@ -481,6 +547,88 @@ namespace Pitchside
                 ball.Take(p);
                 if (p.team.user) controlled = p;
             }
+            else if (Random.value < (p.team.user ? 0.25f : 0.12f)) Foul(p, owner);
+        }
+
+        // ---------- Fouls, free kicks, penalties ----------
+
+        void Foul(Player by, Player on)
+        {
+            Event($"Foul by {by.playerName} on {on.playerName}");
+            var spot = on.transform.position;
+            float ownGoal = -HalfL * by.team.dir;
+            if (Mathf.Abs(spot.x - ownGoal) < 16.5f && Mathf.Abs(spot.z) < 20.16f)
+            {
+                StartPenalty(on.team, on.isKeeper ? on.team.players[10] : on);
+                return;
+            }
+            spot.x = Mathf.Clamp(spot.x, -HalfL + 1f, HalfL - 1f);
+            spot.z = Mathf.Clamp(spot.z, -HalfW + 1f, HalfW - 1f);
+            SetPiece(on.team, spot, on);
+            // Wall back 9.15 m.
+            foreach (var o in on.team.opp.players)
+            {
+                var d = o.transform.position - spot; d.y = 0;
+                if (d.magnitude < 9.15f) o.Teleport(spot + (d.sqrMagnitude < 0.01f ? Vector3.right * -on.team.dir : d.normalized) * 9.2f, spot - o.transform.position);
+            }
+            freezeUntil = Time.time + 1.2f;
+            banner = "FREE KICK";
+            bannerUntil = Time.time + 1.2f;
+        }
+
+        void StartPenalty(Team t, Player taker)
+        {
+            banner = "PENALTY!";
+            bannerUntil = Time.time + 2f;
+            Event($"Penalty to {t.code}");
+            float gx = HalfL * t.dir;
+            var spot = new Vector3((HalfL - 11f) * t.dir, 0, 0);
+            int n = 0;
+            foreach (var p in AllPlayers())
+            {
+                if (p == taker || p == t.opp.keeper) continue;
+                p.Teleport(new Vector3((HalfL - 19f) * t.dir, 0, -14f + (n++ % 20) * 1.5f), new Vector3(t.dir, 0, 0));
+            }
+            t.opp.keeper.Teleport(new Vector3(gx - 0.3f * t.dir, 0, 0), new Vector3(-t.dir, 0, 0));
+            taker.Teleport(spot - new Vector3(t.dir * 1.5f, 0, 0), new Vector3(t.dir, 0, 0));
+            ball.Take(taker);
+            ball.transform.position = spot + Vector3.up * Ball.Radius;
+            penalty = true;
+            penaltyTaker = taker;
+            taker.decide = 2.5f;
+            if (t.user) controlled = taker;
+            freezeUntil = Time.time + 2f;
+        }
+
+        void PenaltyThink()
+        {
+            foreach (var p in AllPlayers()) if (p != penaltyTaker) p.Move(Vector3.zero, false);
+            var t = penaltyTaker.team;
+            var keeper = t.opp.keeper;
+            if (ball.owner != penaltyTaker)
+            {
+                penalty = false; // kicked: back to open play
+                float guess = Random.value < 0.5f ? -1f : 1f;
+                keeper.Act("gk_dive");
+                keeper.Teleport(keeper.transform.position + new Vector3(0, 0, guess * 2.2f), keeper.transform.forward);
+                return;
+            }
+            penaltyTaker.Move(Vector3.zero, false);
+            if (!t.user && penaltyTaker.decide <= 0) Shoot(penaltyTaker, Random.Range(0.6f, 1f), Random.Range(-1f, 1f));
+            else if (t.user)
+            {
+                if (Input.GetKeyUp(KeyCode.Space)) ShootReleased(1f);
+            }
+            // The keeper guesses a side once the ball is struck.
+            keeper.Move(Vector3.zero, false);
+        }
+
+        void Referee()
+        {
+            var b = ball.transform.position;
+            var target = new Vector3(b.x - 10f * Mathf.Sign(b.x + 0.01f) * 0.5f, 0, Mathf.Clamp(b.z + 12f, -HalfW, HalfW));
+            var d = target - referee.transform.position; d.y = 0;
+            referee.Move(d.magnitude > 2f ? d.normalized * Mathf.Clamp01(d.magnitude / 8f) : Vector3.zero, d.magnitude > 15f);
         }
 
         void LoosePickup()
@@ -550,11 +698,14 @@ namespace Pitchside
         {
             scorer.score++;
             foreach (var p in scorer.players) p.Act("celebrate");
+            lastScorer = ball.lastTouch && ball.lastTouch.team == scorer ? ball.lastTouch : scorer.players[10];
             var by = ball.lastTouch && ball.lastTouch.team == scorer ? ball.lastTouch.playerName : "Own goal";
+            Director.I?.Celebrate(lastScorer);
             Event($"{Mathf.FloorToInt(Minute)}' GOAL - {by}");
             banner = "GOAL!";
-            bannerUntil = Time.time + 2.6f;
-            freezeUntil = Time.time + 2.6f;
+            bannerUntil = Time.time + 3.5f;
+            freezeUntil = Time.time + 3.5f;
+            penalty = false;
             pendingKickoff = scorer.opp;
             changed?.Invoke();
         }

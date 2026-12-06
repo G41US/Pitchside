@@ -26,6 +26,10 @@ namespace Pitchside
         Hold shootBtn;
         float charge;
         string apkUrl;
+        RectTransform padRoot, gameRoot;
+        GameObject menu;
+        bool built;
+        int homeClub, awayClub = 1;
 
         void Start()
         {
@@ -50,6 +54,30 @@ namespace Pitchside
             safe.gameObject.AddComponent<SafeArea>();
             var pad = Rect("Pad", safe);
             Stretch(pad, 28);
+            padRoot = pad;
+
+            BuildMenu();
+            BuildSettings(transform);
+            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-smoketest") >= 0)
+                StartMatch(0, 1, false);
+            else
+                Director.I.MenuOrbit();
+        }
+
+        void StartMatch(int h, int a, bool intro)
+        {
+            menu.SetActive(false);
+            Match.I.Setup(h, a);
+            BuildGame();
+            if (intro) Director.I.Intro(Match.I.StartPlay);
+            else Match.I.StartPlay();
+        }
+
+        void BuildGame()
+        {
+            gameRoot = Rect("Game", padRoot);
+            Stretch(gameRoot);
+            var pad = gameRoot;
 
             canvasRect = (RectTransform)transform;
             var m0 = Match.I;
@@ -144,14 +172,93 @@ namespace Pitchside
             powerBack.gameObject.SetActive(false);
 
             // Centre banner.
-            var bb = Img(pad, "Banner", rounded, new Color(0.05f, 0.06f, 0.1f, 0.85f));
-            Place(bb, new Vector2(0.5f, 0.62f), new Vector2(0.5f, 0.62f), Vector2.zero, new Vector2(620, 150));
-            bannerText = Txt(bb, "", 72, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
+            var bb = Img(padRoot, "Banner", rounded, new Color(0.05f, 0.06f, 0.1f, 0.85f));
+            Place(bb, new Vector2(0.5f, 0.8f), new Vector2(0.5f, 0.8f), Vector2.zero, new Vector2(1100, 110));
+            bannerText = Txt(bb, "", 52, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
             Stretch(bannerText.rectTransform);
             bannerBox = bb.gameObject;
             bannerBox.SetActive(false);
+            built = true;
+        }
 
-            BuildSettings(transform);
+        // ---------- Main menu ----------
+
+        void BuildMenu()
+        {
+            var bg = Img(transform, "Menu", null, new Color(0.01f, 0.02f, 0.06f, 0.55f));
+            Stretch(bg.rectTransform);
+            menu = bg.gameObject;
+            var inner = Rect("Inner", bg.transform);
+            inner.gameObject.AddComponent<SafeArea>();
+            var pad = Rect("Pad", inner);
+            Stretch(pad, 40);
+
+            var title = Txt(pad, "PITCHSIDE", 84, Color.white, TextAnchor.UpperLeft, FontStyle.Bold);
+            Place(title.rectTransform, new Vector2(0, 1), new Vector2(0, 1), Vector2.zero, new Vector2(800, 100));
+            var sub = Txt(pad, "MATCHDAY  ·  FRIENDLY", 28, new Color(1f, 0.84f, 0.1f), TextAnchor.UpperLeft, FontStyle.Bold);
+            Place(sub.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(4, -100), new Vector2(800, 40));
+
+            ClubCard(pad, "YOUR CLUB", -300, true);
+            ClubCard(pad, "OPPONENT", 300, false);
+
+            var go = Img(pad, "KickOff", rounded, new Color(1f, 0.84f, 0.1f));
+            Place(go, new Vector2(1, 0), new Vector2(1, 0), Vector2.zero, new Vector2(300, 96));
+            var gl = Txt(go, "Kick off", 40, new Color(0.05f, 0.05f, 0.1f), TextAnchor.MiddleCenter, FontStyle.Bold);
+            Stretch(gl.rectTransform);
+            gl.raycastTarget = false;
+            go.gameObject.AddComponent<Hold>().down = () => StartMatch(homeClub, awayClub, true);
+
+            var gear = Img(pad, "Settings", circle, new Color(1, 1, 1, 0.15f));
+            Place(gear, Vector2.one, Vector2.one, Vector2.zero, new Vector2(84, 84));
+            var gt = Txt(gear, "•••", 30, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
+            Stretch(gt.rectTransform);
+            gt.raycastTarget = false;
+            gear.gameObject.AddComponent<Hold>().down = OpenSettings;
+        }
+
+        void ClubCard(Transform parent, string label, float x, bool isHome)
+        {
+            var card = Img(parent, label, rounded, new Color(0.08f, 0.09f, 0.14f, 0.9f));
+            Place(card, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(x, -10), new Vector2(480, 440));
+            var l = Txt(card, label, 26, Gray, TextAnchor.UpperCenter, FontStyle.Bold);
+            Place(l.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -24), new Vector2(400, 40));
+            var badge = Img(card, "Badge", circle, Color.white);
+            Place(badge, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 40), new Vector2(170, 170));
+            badge.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            var code = Txt(badge, "", 52, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
+            Stretch(code.rectTransform);
+            code.gameObject.AddComponent<Shadow>().effectColor = new Color(0, 0, 0, 0.5f);
+            var name = Txt(card, "", 38, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
+            Place(name.rectTransform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 120), new Vector2(440, 50));
+            name.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+
+            System.Action refresh = () =>
+            {
+                var c = Match.Clubs[isHome ? homeClub : awayClub];
+                badge.color = c.shirt;
+                code.text = c.code;
+                name.text = c.name;
+            };
+            for (int side = -1; side <= 1; side += 2)
+            {
+                int step = side;
+                var arrow = Img(card, "Arrow", circle, new Color(1, 1, 1, 0.12f));
+                Place(arrow, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(side * 170, 50), new Vector2(76, 76));
+                arrow.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+                var at = Txt(arrow, side < 0 ? "<" : ">", 40, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
+                Stretch(at.rectTransform);
+                at.raycastTarget = false;
+                arrow.gameObject.AddComponent<Hold>().down = () =>
+                {
+                    int n = Match.Clubs.Length;
+                    int other = isHome ? awayClub : homeClub;
+                    int v = isHome ? homeClub : awayClub;
+                    do v = (v + step + n) % n; while (v == other);
+                    if (isHome) homeClub = v; else awayClub = v;
+                    refresh();
+                };
+            }
+            refresh();
         }
 
         void Badge(Image board, Team t, float x)
@@ -180,7 +287,11 @@ namespace Pitchside
         void Update()
         {
             var m = Match.I;
-            if (!m) return;
+            if (!m || !built) return;
+            if (gameRoot.gameObject.activeSelf != m.live) gameRoot.gameObject.SetActive(m.live);
+            bool showB = !string.IsNullOrEmpty(m.banner);
+            if (bannerBox.activeSelf != showB) bannerBox.SetActive(showB);
+            if (showB) bannerText.text = m.banner;
             score.text = $"{m.home.code}   {m.home.score} - {m.away.score}   {m.away.code}";
             float mins = m.Minute;
             clock.text = $"{Mathf.FloorToInt(mins):00}:{Mathf.FloorToInt(mins % 1f * 60f):00}";
@@ -220,9 +331,6 @@ namespace Pitchside
             power.rectTransform.anchorMax = new Vector2(charge, 1);
 
             m.stick = stick.value;
-            bool show = !string.IsNullOrEmpty(m.banner);
-            if (bannerBox.activeSelf != show) bannerBox.SetActive(show);
-            if (show) bannerText.text = m.banner;
             if (m.over && !settings.activeSelf) OpenSettings();
         }
 
@@ -268,7 +376,7 @@ namespace Pitchside
 
             var restart = RowAt(card, ref y, "Restart Match");
             restart.GetComponentInChildren<Text>().color = Red;
-            restart.gameObject.AddComponent<Hold>().down = () => { Match.I.Restart(); CloseSettings(); };
+            restart.gameObject.AddComponent<Hold>().down = () => { if (Match.I.home != null) Match.I.Restart(); CloseSettings(); };
 
             settings.SetActive(false);
         }
@@ -290,7 +398,7 @@ namespace Pitchside
             settings.SetActive(true);
             Match.I.paused = true;
             Time.timeScale = 0;
-            if (Match.I.over) status.text = $"Full time: {Match.I.home.code} {Match.I.home.score} - {Match.I.away.score} {Match.I.away.code}";
+            if (Match.I.over && Match.I.home != null) status.text = $"Full time: {Match.I.home.code} {Match.I.home.score} - {Match.I.away.score} {Match.I.away.code}";
         }
 
         void CloseSettings()

@@ -51,6 +51,13 @@ namespace Pitchside.EditorTools
                 nm.EnableKeyword("_NORMALMAP"); // keeps the normal-mapped variant for the grass
                 AssetDatabase.CreateAsset(nm, "Assets/Resources/StdNormal.mat");
             }
+            if (!File.Exists("Assets/Resources/StdEmissive.mat"))
+            {
+                var em = new Material(Shader.Find("Standard"));
+                em.EnableKeyword("_EMISSION"); // keeps the emissive variant for floodlights
+                em.SetColor("_EmissionColor", Color.white);
+                AssetDatabase.CreateAsset(em, "Assets/Resources/StdEmissive.mat");
+            }
             var ppr = AssetDatabase.LoadAssetAtPath<PostProcessResources>("Packages/com.unity.postprocessing/PostProcessing/PostProcessResources.asset");
             AssetDatabase.DeleteAsset("Assets/Resources/PostFX.asset");
             if (ppr)

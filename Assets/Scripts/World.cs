@@ -51,14 +51,15 @@ namespace Pitchside
             cam.nearClipPlane = 1f;
             cam.farClipPlane = 400f;
             cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = new Color(0.52f, 0.68f, 0.88f);
+            cam.backgroundColor = new Color(0.02f, 0.03f, 0.07f);
             cam.transform.position = new Vector3(0, 23, -58);
             cam.gameObject.AddComponent<BroadcastCam>().target = ball.transform;
+            cam.gameObject.AddComponent<Director>();
             PostFx(cam);
             camGo.SetActive(true);
 
             var match = new GameObject("Match").AddComponent<Match>();
-            if (!Has("-nomatch")) match.Init(ball, cam);
+            match.Init(ball, cam);
             if (!Has("-nohud")) new GameObject("HUD").AddComponent<Hud>();
             Debug.Log("PITCHSIDE BOOT OK");
         }
@@ -143,26 +144,41 @@ namespace Pitchside
             return g;
         }
 
+        // Night match: a high floodlight key with soft shadows, a cool fill, dark sky.
         static void Lighting()
         {
-            var sun = new GameObject("Sun").AddComponent<Light>();
-            sun.type = LightType.Directional;
-            sun.color = new Color(1f, 0.95f, 0.86f);
-            sun.intensity = 1.25f;
-            sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = 0.8f;
-            // Low sun from the far side: the main stand throws its shadow across the pitch like a TV broadcast.
-            sun.transform.rotation = Quaternion.Euler(34f, 200f, 0f);
-            RenderSettings.sun = sun;
+            var key = new GameObject("Floodlights").AddComponent<Light>();
+            key.type = LightType.Directional;
+            key.color = new Color(1f, 0.98f, 0.94f);
+            key.intensity = 1.05f;
+            key.shadows = LightShadows.Soft;
+            key.shadowStrength = 0.55f;
+            key.transform.rotation = Quaternion.Euler(58f, 205f, 0f);
+            RenderSettings.sun = key;
+            var fill = new GameObject("Fill").AddComponent<Light>();
+            fill.type = LightType.Directional;
+            fill.color = new Color(0.8f, 0.86f, 1f);
+            fill.intensity = 0.35f;
+            fill.shadows = LightShadows.None;
+            fill.transform.rotation = Quaternion.Euler(50f, 25f, 0f);
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.55f, 0.62f, 0.75f);
-            RenderSettings.ambientEquatorColor = new Color(0.42f, 0.48f, 0.44f);
-            RenderSettings.ambientGroundColor = new Color(0.22f, 0.27f, 0.22f);
+            RenderSettings.ambientSkyColor = new Color(0.2f, 0.23f, 0.32f);
+            RenderSettings.ambientEquatorColor = new Color(0.26f, 0.28f, 0.32f);
+            RenderSettings.ambientGroundColor = new Color(0.14f, 0.17f, 0.14f);
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = new Color(0.6f, 0.7f, 0.82f);
-            RenderSettings.fogStartDistance = 120f;
-            RenderSettings.fogEndDistance = 320f;
+            RenderSettings.fogColor = new Color(0.03f, 0.04f, 0.08f);
+            RenderSettings.fogStartDistance = 140f;
+            RenderSettings.fogEndDistance = 360f;
+        }
+
+        static Material Glow(Color c, float strength)
+        {
+            var src = Resources.Load<Material>("StdEmissive");
+            var m = new Material(src ? src : baseMat) { color = c * 0.5f };
+            m.EnableKeyword("_EMISSION");
+            m.SetColor("_EmissionColor", c * strength);
+            return m;
         }
 
         static Texture2D GrassTexture()
@@ -341,6 +357,29 @@ namespace Pitchside
         static void Stadium()
         {
             var root = new GameObject("Stadium").transform;
+            var lamp = Glow(new Color(1f, 0.97f, 0.9f), 6f);
+            var steel = Mat(new Color(0.35f, 0.37f, 0.4f), 0.5f);
+            // Light banks along the roof edges of the three covered stands.
+            for (float x = -55; x <= 55; x += 11) Box("Lamp", new Vector3(x, 29.5f, 40.5f), new Vector3(8f, 1.2f, 0.4f), lamp, root, false, false);
+            foreach (var sx in new[] { -1f, 1f })
+                for (float z = -30; z <= 30; z += 12) Box("Lamp", new Vector3(sx * 60.5f, 21.5f, z), new Vector3(0.4f, 1.2f, 8f), lamp, root, false, false);
+            // Corner pylons.
+            foreach (var cx in new[] { -1f, 1f })
+                foreach (var cz in new[] { -1f, 1f })
+                {
+                    var bas = new Vector3(cx * 66f, 0, cz * 48f);
+                    Box("Pylon", bas + Vector3.up * 19f, new Vector3(0.9f, 38f, 0.9f), steel, root);
+                    var head = Box("PylonLamps", bas + Vector3.up * 38.5f, new Vector3(7f, 4f, 0.6f), lamp, root, false, false);
+                    head.transform.rotation = Quaternion.LookRotation(-bas.normalized + Vector3.down * 0.6f);
+                }
+            // Fan flags on the stand fronts.
+            Color[] flagCols = { new Color(0.8f, 0.1f, 0.12f), Color.white, new Color(0.1f, 0.22f, 0.7f), new Color(0.95f, 0.8f, 0.15f) };
+            for (int i = 0; i < 14; i++)
+            {
+                var pos = new Vector3(Random.Range(-55f, 55f), Random.Range(5f, 14f), 40f + Random.Range(6f, 16f));
+                var f = Box("Flag", pos, new Vector3(2.4f, 1.5f, 0.05f), Mat(flagCols[i % flagCols.Length], 0.1f), root, false, false);
+                f.AddComponent<Wave>();
+            }
             Stand(root, new Vector3(0, 0, 40), 132, 26, 22, 0, true);      // main stand, far side
             Stand(root, new Vector3(60, 0, 0), 84, 20, 16, 90, true);      // ends
             Stand(root, new Vector3(-60, 0, 0), 84, 20, 16, -90, true);
@@ -364,6 +403,14 @@ namespace Pitchside
         }
     }
 
+    public class Wave : MonoBehaviour
+    {
+        float phase;
+        Quaternion baseRot;
+        void Start() { phase = Random.value * 10f; baseRot = transform.rotation; }
+        void Update() => transform.rotation = baseRot * Quaternion.Euler(0, 0, Mathf.Sin(Time.time * 3f + phase) * 25f);
+    }
+
     // High TV-style side camera that tracks the ball.
     public class BroadcastCam : MonoBehaviour
     {
@@ -372,7 +419,18 @@ namespace Pitchside
 
         void LateUpdate()
         {
-            if (!target) return;
+            if (!target || (Director.I && Director.I.Busy)) return;
+            var m = Match.I;
+            if (m && m.penalty && m.penaltyTaker)
+            {
+                // Behind the taker, looking at goal.
+                var tp = m.penaltyTaker.transform.position;
+                int dir = m.penaltyTaker.team.dir;
+                var want0 = tp + new Vector3(-dir * 7f, 2.6f, -1.5f);
+                transform.position = Vector3.SmoothDamp(transform.position, want0, ref vel, 0.25f);
+                transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(new Vector3(Match.HalfL * dir, 1f, 0) - transform.position), 1f - Mathf.Exp(-6f * Time.deltaTime));
+                return;
+            }
             var b = target.position;
             // eFootball-style "dynamic wide": side-on, close enough to read the players.
             var want = new Vector3(Mathf.Clamp(b.x, -44f, 44f), 16f, Mathf.Clamp(b.z, -30f, 30f) * 0.6f - 34f);
