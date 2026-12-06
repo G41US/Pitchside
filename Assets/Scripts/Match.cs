@@ -34,7 +34,8 @@ namespace Pitchside
         public bool sprintHeld;
 
         Camera cam;
-        Transform marker;
+        Transform marker, ring;
+        Player receiver;
         float freezeUntil, switchTimer, bannerUntil;
         Team pendingKickoff;
 
@@ -69,6 +70,13 @@ namespace Pitchside
 
             var m = World.Box("Marker", Vector3.zero, new Vector3(0.35f, 0.35f, 0.35f), World.Mat(new Color(1f, 0.85f, 0.1f), 0.6f), null, false, false);
             marker = m.transform;
+            marker.localScale = Vector3.one * 0.25f;
+            var r = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            Destroy(r.GetComponent<Collider>());
+            r.GetComponent<Renderer>().sharedMaterial = World.Mat(new Color(1f, 0.85f, 0.1f), 0.2f);
+            r.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.transform.localScale = new Vector3(1.3f, 0.005f, 1.3f);
+            ring = r.transform;
             Kickoff(home);
         }
 
@@ -140,7 +148,11 @@ namespace Pitchside
 
         void LateUpdate()
         {
-            if (controlled) marker.position = controlled.transform.position + Vector3.up * (2.45f + Mathf.Sin(Time.time * 5f) * 0.08f);
+            if (controlled)
+            {
+                marker.position = controlled.transform.position + Vector3.up * (2.2f + Mathf.Sin(Time.time * 5f) * 0.06f);
+                ring.position = controlled.transform.position + Vector3.up * 0.015f;
+            }
             marker.rotation = Quaternion.Euler(45, Time.time * 90f, 45);
         }
 
@@ -233,7 +245,8 @@ namespace Pitchside
         {
             var b = ball.transform.position;
             bool ours = ball.owner && ball.owner.team == t;
-            Player chaser = null;
+            Player chaser = null, cover = null;
+            if (ball.owner) receiver = null;
             if (!ours)
             {
                 var aim = ball.owner ? ball.owner.transform.position : b + ball.rb.velocity * 0.3f;
@@ -245,6 +258,18 @@ namespace Pitchside
                     if (d < bd) { bd = d; chaser = p; }
                 }
                 if (t.user && bd > 14f) chaser = null; // the user does the pressing
+                if (!t.user && ball.owner)
+                {
+                    // Second defender cuts off the path to goal.
+                    float cd = float.MaxValue;
+                    foreach (var p in t.players)
+                    {
+                        if (p.isKeeper || p == chaser) continue;
+                        float d = Flat(p.transform.position - aim);
+                        if (d < cd) { cd = d; cover = p; }
+                    }
+                    if (cd > 18f) cover = null;
+                }
             }
 
             foreach (var p in t.players)
@@ -252,7 +277,8 @@ namespace Pitchside
                 if (t.user && p == controlled) continue;
                 if (p.isKeeper) Keeper(p);
                 else if (ball.owner == p) Carry(p);
-                else if (p == chaser) Chase(p);
+                else if (p == chaser || (p == receiver && !ball.owner)) Chase(p);
+                else if (p == cover) Cover(p);
                 else Position(p);
             }
         }
@@ -263,6 +289,15 @@ namespace Pitchside
             var d = aim - p.transform.position; d.y = 0;
             p.Move(d.normalized * Mathf.Clamp01(d.magnitude), d.magnitude > 4f);
             if (ball.owner && ball.owner.team != p.team) TryTackle(p, 1.3f, 0.3f);
+        }
+
+        void Cover(Player p)
+        {
+            var b = ball.owner.transform.position;
+            var goal = new Vector3(-HalfL * p.team.dir, 0, 0);
+            var target = b + (goal - b).normalized * 6f;
+            var d = target - p.transform.position; d.y = 0;
+            p.Move(d.magnitude > 0.5f ? d.normalized * Mathf.Clamp01(d.magnitude / 3f) : Vector3.zero, d.magnitude > 6f);
         }
 
         void Position(Player p)
@@ -392,11 +427,12 @@ namespace Pitchside
             var target = to.transform.position + to.velocity * 0.5f;
             var v = target - from.transform.position; v.y = 0;
             float d = v.magnitude;
-            float speed = Mathf.Min(5f + d * 0.55f, 28f);
+            float speed = Mathf.Min(9f + d * 0.6f, 30f);
             var vel = v / d * speed + Vector3.up * (d > 25f ? d * 0.22f : 0.4f);
             from.transform.rotation = Quaternion.LookRotation(v);
             from.Act("pass");
             ball.Kick(vel);
+            receiver = to;
         }
 
         void Shoot(Player p, float power, float aim)

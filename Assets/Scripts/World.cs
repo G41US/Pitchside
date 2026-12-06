@@ -47,7 +47,7 @@ namespace Pitchside
             var cam = camGo.AddComponent<Camera>();
             cam.tag = "MainCamera";
             cam.allowHDR = true;
-            cam.fieldOfView = 26f;
+            cam.fieldOfView = 28f;
             cam.nearClipPlane = 1f;
             cam.farClipPlane = 400f;
             cam.clearFlags = CameraClearFlags.SolidColor;
@@ -176,7 +176,7 @@ namespace Pitchside
             for (int x = 0; x < n; x++)
             {
                 var c = x < n / 2 ? light : dark;
-                float noise = (Mathf.PerlinNoise(x * 0.11f, y * 0.11f) - 0.5f) * 0.06f + (Random.value - 0.5f) * 0.05f;
+                float noise = (Mathf.PerlinNoise(x * 0.05f, y * 0.05f) - 0.5f) * 0.05f + (Random.value - 0.5f) * 0.025f;
                 px[y * n + x] = new Color(c.r + noise, c.g + noise * 1.4f, c.b + noise, 1);
             }
             t.SetPixels(px);
@@ -206,10 +206,10 @@ namespace Pitchside
             if (normalBase)
             {
                 gm.SetTexture("_BumpMap", GrassNormal());
-                gm.SetFloat("_BumpScale", 0.7f);
+                gm.SetFloat("_BumpScale", 0.35f);
                 gm.EnableKeyword("_NORMALMAP");
             }
-            gm.mainTextureScale = new Vector2(126f / 10.5f, 1); // 2 mowing stripes per 10.5 m (20 across the pitch)
+            gm.mainTextureScale = new Vector2(126f / 10.5f, 86f / 10.5f); // 2 mowing stripes per 10.5 m (20 across the pitch)
             gm.mainTextureOffset = new Vector2(0.5f, 0);
             grass.GetComponent<Renderer>().sharedMaterial = gm;
             grass.GetComponent<Collider>().material = new PhysicMaterial { bounciness = 0.55f, dynamicFriction = 0.5f, staticFriction = 0.5f, bounceCombine = PhysicMaterialCombine.Maximum };
@@ -287,55 +287,64 @@ namespace Pitchside
             }
         }
 
-        static Material CrowdMaterial()
+        static Texture2D crowdTex;
+
+        // One 8x8 px cell per fan: head over a shirt, on a dark seat. A tile is 32 x 16 fans = 16 m x 12 m.
+        static Material Crowd(float width, float height)
         {
-            const int w = 256, h = 128;
-            var t = new Texture2D(w, h, TextureFormat.RGBA32, true);
-            Color[] shirts = { new Color(0.8f, 0.1f, 0.12f), Color.white, new Color(0.9f, 0.9f, 0.2f), new Color(0.15f, 0.25f, 0.7f), new Color(0.1f, 0.1f, 0.12f), new Color(0.85f, 0.4f, 0.1f) };
-            var px = new Color[w * h];
-            for (int i = 0; i < px.Length; i++)
+            if (!crowdTex)
             {
-                int x = i % w, y = i / w;
-                var seat = new Color(0.12f, 0.13f, 0.16f);
-                bool fan = Random.value < 0.78f && (y % 4) != 0;
-                px[i] = fan ? shirts[Random.Range(0, shirts.Length)] * Random.Range(0.55f, 1f) : seat;
-                px[i].a = 1;
+                const int w = 256, h = 128;
+                crowdTex = new Texture2D(w, h, TextureFormat.RGBA32, true);
+                Color[] shirts = { new Color(0.8f, 0.1f, 0.12f), new Color(0.8f, 0.1f, 0.12f), Color.white, new Color(0.1f, 0.22f, 0.7f), new Color(0.1f, 0.22f, 0.7f), new Color(0.12f, 0.12f, 0.14f), new Color(0.9f, 0.8f, 0.2f) };
+                Color[] skins = { new Color(0.36f, 0.22f, 0.14f), new Color(0.55f, 0.38f, 0.26f), new Color(0.85f, 0.66f, 0.52f) };
+                var seat = new Color(0.1f, 0.11f, 0.14f);
+                var px = new Color[w * h];
+                for (int i = 0; i < px.Length; i++) px[i] = seat;
+                for (int cy = 0; cy < h / 8; cy++)
+                for (int cx = 0; cx < w / 8; cx++)
+                {
+                    if (Random.value > 0.88f) continue; // empty seat
+                    var shirt = shirts[Random.Range(0, shirts.Length)] * Random.Range(0.7f, 1f);
+                    var skin = skins[Random.Range(0, skins.Length)];
+                    int ox = cx * 8 + Random.Range(1, 3), oy = cy * 8;
+                    for (int y = 0; y < 5; y++) for (int x = 0; x < 5; x++) px[(oy + y) * w + ox + x] = shirt;
+                    for (int y = 5; y < 7; y++) for (int x = 1; x < 4; x++) px[(oy + y) * w + ox + x] = skin;
+                }
+                crowdTex.SetPixels(px);
+                crowdTex.Apply(true);
+                crowdTex.filterMode = FilterMode.Bilinear;
+                crowdTex.anisoLevel = 4;
             }
-            t.SetPixels(px);
-            t.Apply(true);
-            t.filterMode = FilterMode.Bilinear;
-            var m = new Material(baseMat) { mainTexture = t };
+            var m = new Material(baseMat) { mainTexture = crowdTex };
             m.SetFloat("_Glossiness", 0f);
-            m.mainTextureScale = new Vector2(6, 1);
+            m.mainTextureScale = new Vector2(width / 16f, height / 12f);
             return m;
         }
 
-        static void Stand(Transform root, Vector3 center, float length, float depth, float height, float yaw, Material crowd, bool roof)
+        // A raked seating bowl: one sloped slab of crowd, a back wall and an optional roof.
+        static void Stand(Transform root, Vector3 center, float length, float depth, float height, float yaw, bool roof)
         {
             var s = new GameObject("Stand").transform;
             s.SetParent(root);
             s.position = center;
             s.rotation = Quaternion.Euler(0, yaw, 0);
-            const int tiers = 6;
-            for (int i = 0; i < tiers; i++)
-            {
-                float step = depth / tiers;
-                float y = height * (i + 1) / tiers;
-                Box("Tier", new Vector3(0, y / 2, step * i + step / 2), new Vector3(length, y, step), crowd, s);
-            }
-            var concrete = Mat(new Color(0.55f, 0.56f, 0.6f));
+            float slope = Mathf.Sqrt(depth * depth + height * height);
+            var slab = Box("Seats", new Vector3(0, height / 2, depth / 2), new Vector3(length, 0.6f, slope), Crowd(length, slope), s);
+            slab.transform.localRotation = Quaternion.Euler(-Mathf.Atan2(height, depth) * Mathf.Rad2Deg, 0, 0);
+            var concrete = Mat(new Color(0.5f, 0.52f, 0.56f));
+            Box("Front", new Vector3(0, 1f, -0.3f), new Vector3(length, 2f, 0.6f), concrete, s);
             Box("Back", new Vector3(0, height * 0.6f, depth + 0.5f), new Vector3(length, height * 1.2f, 1f), concrete, s);
-            if (roof) Box("Roof", new Vector3(0, height * 1.25f, depth * 0.45f), new Vector3(length, 0.8f, depth * 1.1f), Mat(new Color(0.3f, 0.32f, 0.36f), 0.4f), s);
+            if (roof) Box("Roof", new Vector3(0, height * 1.3f, depth * 0.55f), new Vector3(length, 0.8f, depth * 1.0f), Mat(new Color(0.28f, 0.3f, 0.34f), 0.4f), s);
         }
 
         static void Stadium()
         {
             var root = new GameObject("Stadium").transform;
-            var crowd = CrowdMaterial();
-            Stand(root, new Vector3(0, 0, 41), 130, 22, 20, 0, crowd, true);       // main stand, far side
-            Stand(root, new Vector3(60, 0, 0), 90, 16, 13, 90, crowd, false);     // ends
-            Stand(root, new Vector3(-60, 0, 0), 90, 16, 13, -90, crowd, false);
-            Stand(root, new Vector3(0, -6, -46), 130, 14, 8, 180, crowd, false);   // near side, below the camera line
+            Stand(root, new Vector3(0, 0, 40), 132, 26, 22, 0, true);      // main stand, far side
+            Stand(root, new Vector3(60, 0, 0), 84, 20, 16, 90, true);      // ends
+            Stand(root, new Vector3(-60, 0, 0), 84, 20, 16, -90, true);
+            Stand(root, new Vector3(0, 0, -40), 132, 20, 8, 180, false);   // near side, kept low under the camera
 
             // Ad boards in club colours.
             var a = Mat(new Color(0.05f, 0.35f, 0.85f), 0.5f);
@@ -365,9 +374,10 @@ namespace Pitchside
         {
             if (!target) return;
             var b = target.position;
-            var want = new Vector3(Mathf.Clamp(b.x, -40f, 40f) * 0.9f, 23f, -58f + Mathf.Clamp(b.z, -24f, 24f) * 0.2f);
-            transform.position = Vector3.SmoothDamp(transform.position, want, ref vel, 0.4f);
-            var lookT = new Vector3(b.x, 0f, b.z * 0.7f);
+            // eFootball-style "dynamic wide": side-on, close enough to read the players.
+            var want = new Vector3(Mathf.Clamp(b.x, -44f, 44f), 16f, Mathf.Clamp(b.z, -30f, 30f) * 0.6f - 34f);
+            transform.position = Vector3.SmoothDamp(transform.position, want, ref vel, 0.35f);
+            var lookT = new Vector3(b.x, 0f, b.z * 0.85f);
             look = Vector3.Lerp(look, lookT, 1f - Mathf.Exp(-4f * Time.deltaTime));
             transform.rotation = Quaternion.LookRotation(look - transform.position);
         }

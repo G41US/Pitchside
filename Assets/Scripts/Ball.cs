@@ -63,7 +63,10 @@ namespace Pitchside
         {
             if (!owner) return;
             var t = owner.transform;
-            var target = t.position + t.forward * 0.55f + Vector3.up * Radius;
+            // Ball runs a little ahead at pace and is nudged with each touch.
+            float spd = owner.velocity.magnitude;
+            float ahead = 0.5f + spd * 0.07f + Mathf.Abs(Mathf.Sin(Time.time * 6f)) * Mathf.Clamp01(spd / 6f) * 0.25f;
+            var target = t.position + t.forward * ahead + Vector3.up * Radius;
             transform.position = Vector3.Lerp(transform.position, target, 1f - Mathf.Exp(-25f * Time.deltaTime));
             transform.Rotate(t.right, owner.velocity.magnitude * Time.deltaTime / Radius * Mathf.Rad2Deg, Space.World);
         }
