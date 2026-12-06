@@ -349,6 +349,7 @@ namespace Pitchside
                 k.saveLock = Time.time + 0.8f;
                 float sp = ball.rb.velocity.magnitude;
                 float chance = Mathf.Clamp(1.05f - (sp - 12f) * 0.035f, 0.35f, 0.97f);
+                k.Act(Mathf.Abs(rel.z) > 0.9f || b.y > 1.6f ? "gk_dive" : "gk_catch");
                 if (Random.value < chance)
                 {
                     ball.Take(k);
@@ -394,6 +395,7 @@ namespace Pitchside
             float speed = Mathf.Min(5f + d * 0.55f, 28f);
             var vel = v / d * speed + Vector3.up * (d > 25f ? d * 0.22f : 0.4f);
             from.transform.rotation = Quaternion.LookRotation(v);
+            from.Act("pass");
             ball.Kick(vel);
         }
 
@@ -409,6 +411,7 @@ namespace Pitchside
             float time = flat.magnitude / speed;
             float vy = (target.y - pos.y + 0.5f * 9.81f * time * time) / time;
             p.transform.rotation = Quaternion.LookRotation(flat);
+            p.Act("shoot");
             ball.Kick(flat.normalized * speed + Vector3.up * vy);
         }
 
@@ -418,6 +421,7 @@ namespace Pitchside
             if (!owner || owner.isKeeper || owner.team == p.team || p.tackleCd > 0) return;
             if (Flat(owner.transform.position - p.transform.position) > reach) return;
             p.tackleCd = 1.3f;
+            p.Act("tackle");
             if (Random.value < chance)
             {
                 owner.stunUntil = Time.time + 0.6f;
@@ -485,6 +489,7 @@ namespace Pitchside
         void Goal(Team scorer)
         {
             scorer.score++;
+            foreach (var p in scorer.players) p.Act("celebrate");
             banner = "GOAL!";
             bannerUntil = Time.time + 2.6f;
             freezeUntil = Time.time + 2.6f;

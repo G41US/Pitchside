@@ -15,6 +15,11 @@ namespace Pitchside
         bool sprinting;
         float stride;
         Transform legL, legR, armL, armR;
+        Animator anim;
+        System.Collections.Generic.HashSet<string> triggers;
+        static GameObject model;
+        static RuntimeAnimatorController keeperAnim;
+        static bool modelLoaded;
 
         static readonly Color[] Skins =
         {
@@ -31,6 +36,39 @@ namespace Pitchside
             p.team = team;
             p.slot = slot;
             p.isKeeper = keeper;
+
+            if (!modelLoaded)
+            {
+                model = Resources.Load<GameObject>("Footballer");
+                keeperAnim = Resources.Load<RuntimeAnimatorController>("KeeperAnim");
+                modelLoaded = true;
+            }
+            if (model)
+            {
+                var body = Instantiate(model, root.transform);
+                body.transform.localPosition = Vector3.zero;
+                body.transform.localRotation = Quaternion.identity;
+                p.anim = body.GetComponent<Animator>();
+                if (keeper && keeperAnim) p.anim.runtimeAnimatorController = keeperAnim;
+                p.triggers = new System.Collections.Generic.HashSet<string>();
+                foreach (var prm in p.anim.parameters)
+                    if (prm.type == AnimatorControllerParameterType.Trigger) p.triggers.Add(prm.name);
+                // Mixamo bot: main surface takes the shirt colour, joints take the shorts colour.
+                foreach (var r in body.GetComponentsInChildren<Renderer>())
+                {
+                    var mats = r.materials;
+                    foreach (var m in mats)
+                    {
+                        bool joints = m.name.ToLowerInvariant().Contains("joint");
+                        m.color = joints ? team.shorts * 0.9f : (keeper ? team.keeperColor : team.shirt);
+                        m.SetFloat("_Glossiness", 0.35f);
+                    }
+                    r.materials = mats;
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                }
+                root.transform.localScale = Vector3.one * Random.Range(0.97f, 1.04f);
+                return p;
+            }
 
             var skin = World.Mat(Skins[Random.Range(0, Skins.Length)], 0.25f);
             var shirt = World.Mat(keeper ? team.keeperColor : team.shirt, 0.2f);
@@ -72,6 +110,11 @@ namespace Pitchside
             return pivot;
         }
 
+        public void Act(string trigger)
+        {
+            if (anim && triggers.Contains(trigger)) anim.SetTrigger(trigger);
+        }
+
         public void Move(Vector3 dir, bool sprint)
         {
             dir.y = 0;
@@ -107,6 +150,12 @@ namespace Pitchside
             face.y = 0;
             if (face.sqrMagnitude > 0.001f)
                 transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(face), 1f - Mathf.Exp(-12f * dt));
+
+            if (anim)
+            {
+                anim.SetFloat("Speed", velocity.magnitude);
+                return;
+            }
 
             // Procedural run cycle.
             float spd = velocity.magnitude;

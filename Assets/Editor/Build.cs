@@ -3,7 +3,9 @@ using System.IO;
 using UnityEditor;
 using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
+using UnityEditor.Animations;
 using UnityEngine;
+using UnityEngine.Rendering.PostProcessing;
 
 namespace Pitchside.EditorTools
 {
@@ -43,6 +45,23 @@ namespace Pitchside.EditorTools
             // Referenced material keeps the Standard shader in the build.
             if (!File.Exists("Assets/Resources/Std.mat"))
                 AssetDatabase.CreateAsset(new Material(Shader.Find("Standard")), "Assets/Resources/Std.mat");
+            if (!File.Exists("Assets/Resources/StdNormal.mat"))
+            {
+                var nm = new Material(Shader.Find("Standard"));
+                nm.EnableKeyword("_NORMALMAP"); // keeps the normal-mapped variant for the grass
+                AssetDatabase.CreateAsset(nm, "Assets/Resources/StdNormal.mat");
+            }
+            var ppr = AssetDatabase.LoadAssetAtPath<PostProcessResources>("Packages/com.unity.postprocessing/PostProcessing/PostProcessResources.asset");
+            AssetDatabase.DeleteAsset("Assets/Resources/PostFX.asset");
+            if (ppr)
+            {
+                var holder = ScriptableObject.CreateInstance<Pitchside.PostFxHolder>();
+                holder.resources = ppr;
+                AssetDatabase.CreateAsset(holder, "Assets/Resources/PostFX.asset");
+            }
+            else Debug.LogWarning("PostProcessResources not found, building without post effects.");
+            Footballer();
+
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             EditorSceneManager.SaveScene(scene, "Assets/Scenes/Main.unity");
             // Fog is set from code, so keep its shader variants (the empty scene would strip them).
@@ -62,6 +81,70 @@ namespace Pitchside.EditorTools
             }
             QualitySettings.SetQualityLevel(level, false);
             AssetDatabase.SaveAssets();
+        }
+
+        const string Mixamo = "Assets/Mixamo";
+
+        static AnimationClip Clip(string name)
+        {
+            foreach (var o in AssetDatabase.LoadAllAssetsAtPath($"{Mixamo}/{name}.fbx"))
+                if (o is AnimationClip c && !c.name.StartsWith("__preview")) return c;
+            return null;
+        }
+
+        static AnimatorController Controller(string path, string idle)
+        {
+            AssetDatabase.DeleteAsset(path);
+            var ctrl = AnimatorController.CreateAnimatorControllerAtPath(path);
+            ctrl.AddParameter("Speed", AnimatorControllerParameterType.Float);
+            var sm = ctrl.layers[0].stateMachine;
+            var tree = new BlendTree { name = "Locomotion", blendParameter = "Speed", blendType = BlendTreeType.Simple1D, useAutomaticThresholds = false, hideFlags = HideFlags.HideInHierarchy };
+            AssetDatabase.AddObjectToAsset(tree, ctrl);
+            foreach (var (n, t) in new[] { (Clip(idle) ? idle : "idle", 0f), ("jog", 3f), ("run", 6.2f), ("sprint", 8.6f) })
+            {
+                var c = Clip(n);
+                if (c) tree.AddChild(c, t);
+            }
+            var loco = sm.AddState("Locomotion");
+            loco.motion = tree;
+            sm.defaultState = loco;
+            foreach (var n in new[] { "pass", "shoot", "tackle", "gk_dive", "gk_catch", "celebrate" })
+            {
+                var c = Clip(n);
+                if (!c) continue;
+                ctrl.AddParameter(n, AnimatorControllerParameterType.Trigger);
+                var st = sm.AddState(n);
+                st.motion = c;
+                var to = sm.AddAnyStateTransition(st);
+                to.AddCondition(AnimatorConditionMode.If, 0, n);
+                to.duration = 0.08f;
+                to.canTransitionToSelf = false;
+                var back = st.AddTransition(loco);
+                back.hasExitTime = true;
+                back.exitTime = 0.85f;
+                back.duration = 0.15f;
+            }
+            return ctrl;
+        }
+
+        // Builds Resources/Footballer.prefab from the Mixamo files, if they've been added.
+        static void Footballer()
+        {
+            AssetDatabase.DeleteAsset("Assets/Resources/Footballer.prefab");
+            if (!File.Exists($"{Mixamo}/player.fbx")) { Debug.Log("No Mixamo files: using block players."); return; }
+            AssetDatabase.ImportAsset(Mixamo, ImportAssetOptions.ImportRecursive | ImportAssetOptions.ForceUpdate);
+            var ctrl = Controller("Assets/Resources/PlayerAnim.controller", "idle");
+            Controller("Assets/Resources/KeeperAnim.controller", "gk_idle");
+            var model = AssetDatabase.LoadAssetAtPath<GameObject>($"{Mixamo}/player.fbx");
+            var inst = (GameObject)PrefabUtility.InstantiatePrefab(model);
+            var anim = inst.GetComponent<Animator>();
+            if (!anim) anim = inst.AddComponent<Animator>();
+            anim.runtimeAnimatorController = ctrl;
+            anim.applyRootMotion = false;
+            anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            PrefabUtility.SaveAsPrefabAsset(inst, "Assets/Resources/Footballer.prefab");
+            UnityEngine.Object.DestroyImmediate(inst);
+            Debug.Log("Footballer prefab built.");
         }
 
         public static void Android()

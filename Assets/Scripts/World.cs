@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering.PostProcessing;
 
 namespace Pitchside
 {
@@ -41,20 +42,82 @@ namespace Pitchside
             }
 
             var ball = Ball.Create();
-            var cam = new GameObject("Broadcast Camera").AddComponent<Camera>();
+            var camGo = new GameObject("Broadcast Camera");
+            camGo.SetActive(false); // post-processing must be initialised before the camera first renders
+            var cam = camGo.AddComponent<Camera>();
             cam.tag = "MainCamera";
-            cam.fieldOfView = 30f;
+            cam.allowHDR = true;
+            cam.fieldOfView = 26f;
             cam.nearClipPlane = 1f;
             cam.farClipPlane = 400f;
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = new Color(0.52f, 0.68f, 0.88f);
-            cam.transform.position = new Vector3(0, 24, -46);
+            cam.transform.position = new Vector3(0, 23, -58);
             cam.gameObject.AddComponent<BroadcastCam>().target = ball.transform;
+            PostFx(cam);
+            camGo.SetActive(true);
 
             var match = new GameObject("Match").AddComponent<Match>();
             if (!Has("-nomatch")) match.Init(ball, cam);
             if (!Has("-nohud")) new GameObject("HUD").AddComponent<Hud>();
             Debug.Log("PITCHSIDE BOOT OK");
+        }
+
+        static void PostFx(Camera cam)
+        {
+            var holder = Resources.Load<PostFxHolder>("PostFX");
+            if (!holder || !holder.resources) return;
+            var layer = cam.gameObject.AddComponent<PostProcessLayer>();
+            layer.Init(holder.resources);
+            layer.volumeTrigger = cam.transform;
+            layer.volumeLayer = 1; // Default layer
+            layer.antialiasingMode = PostProcessLayer.Antialiasing.None;
+
+            var profile = ScriptableObject.CreateInstance<PostProcessProfile>();
+            var bloom = profile.AddSettings<Bloom>();
+            bloom.intensity.Override(0.8f);
+            bloom.threshold.Override(1.1f);
+            bloom.softKnee.Override(0.6f);
+            var grade = profile.AddSettings<ColorGrading>();
+            grade.tonemapper.Override(Tonemapper.ACES);
+            grade.postExposure.Override(0.45f);
+            grade.saturation.Override(8f);
+            grade.contrast.Override(12f);
+            grade.temperature.Override(4f);
+            var vignette = profile.AddSettings<Vignette>();
+            vignette.intensity.Override(0.2f);
+            vignette.smoothness.Override(0.45f);
+
+            var vol = new GameObject("PostFX").AddComponent<PostProcessVolume>();
+            vol.isGlobal = true;
+            vol.priority = 1;
+            vol.sharedProfile = profile;
+        }
+
+        static Texture2D GrassNormal()
+        {
+            const int n = 256;
+            var t = new Texture2D(n, n, TextureFormat.RGBA32, true, true);
+            var h = new float[n * n];
+            for (int i = 0; i < h.Length; i++)
+            {
+                int x = i % n, y = i / n;
+                h[i] = Mathf.PerlinNoise(x * 0.35f, y * 0.35f) * 0.5f + Random.value * 0.5f; // blades + clumps
+            }
+            var px = new Color[n * n];
+            for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                float dx = h[y * n + (x + 1) % n] - h[y * n + (x + n - 1) % n];
+                float dy = h[((y + 1) % n) * n + x] - h[((y + n - 1) % n) * n + x];
+                var nrm = new Vector3(-dx, -dy, 1f).normalized;
+                px[y * n + x] = new Color(nrm.x * 0.5f + 0.5f, nrm.y * 0.5f + 0.5f, nrm.z * 0.5f + 0.5f, 1);
+            }
+            t.SetPixels(px);
+            t.Apply(true);
+            t.wrapMode = TextureWrapMode.Repeat;
+            t.anisoLevel = 8;
+            return t;
         }
 
         public static Material Mat(Color c, float smooth = 0.15f)
@@ -137,8 +200,15 @@ namespace Pitchside
             grass.name = "Grass";
             grass.transform.SetParent(root);
             grass.transform.localScale = new Vector3(12.6f, 1, 8.6f); // 126 x 86 m, the ball physics floor
-            var gm = new Material(baseMat) { mainTexture = GrassTexture() };
-            gm.SetFloat("_Glossiness", 0.12f);
+            var normalBase = Resources.Load<Material>("StdNormal");
+            var gm = new Material(normalBase ? normalBase : baseMat) { mainTexture = GrassTexture() };
+            gm.SetFloat("_Glossiness", 0.18f);
+            if (normalBase)
+            {
+                gm.SetTexture("_BumpMap", GrassNormal());
+                gm.SetFloat("_BumpScale", 0.7f);
+                gm.EnableKeyword("_NORMALMAP");
+            }
             gm.mainTextureScale = new Vector2(126f / 10.5f, 1); // 2 mowing stripes per 10.5 m (20 across the pitch)
             gm.mainTextureOffset = new Vector2(0.5f, 0);
             grass.GetComponent<Renderer>().sharedMaterial = gm;
@@ -295,7 +365,7 @@ namespace Pitchside
         {
             if (!target) return;
             var b = target.position;
-            var want = new Vector3(Mathf.Clamp(b.x, -40f, 40f) * 0.9f, 24f, -46f + Mathf.Clamp(b.z, -24f, 24f) * 0.22f);
+            var want = new Vector3(Mathf.Clamp(b.x, -40f, 40f) * 0.9f, 23f, -58f + Mathf.Clamp(b.z, -24f, 24f) * 0.2f);
             transform.position = Vector3.SmoothDamp(transform.position, want, ref vel, 0.4f);
             var lookT = new Vector3(b.x, 0f, b.z * 0.7f);
             look = Vector3.Lerp(look, lookT, 1f - Mathf.Exp(-4f * Time.deltaTime));
