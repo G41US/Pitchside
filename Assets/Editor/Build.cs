@@ -86,6 +86,8 @@ namespace Pitchside.EditorTools
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
             PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+            // Everything is created from code, so the build can't see which engine parts are used (e.g. MeshCollider).
+            PlayerSettings.stripEngineCode = false;
             PlayerSettings.Android.forceInternetPermission = true;
             PlayerSettings.Android.renderOutsideSafeArea = true; // HUD insets itself with Screen.safeArea
             PlayerSettings.Android.startInFullscreen = true;
