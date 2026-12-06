@@ -317,6 +317,7 @@ namespace Pitchside
             t.alignment = a;
             t.fontStyle = st;
             t.horizontalOverflow = HorizontalWrapMode.Overflow;
+            t.verticalOverflow = VerticalWrapMode.Overflow; // short rows were clipping the text away
             return t;
         }
     }
