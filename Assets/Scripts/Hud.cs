@@ -16,7 +16,10 @@ namespace Pitchside
 
         Font font;
         Sprite circle, rounded;
-        Text score, clock, bannerText, status, updateLabel, versionText;
+        Text score, clock, bannerText, status, updateLabel, versionText, feed, tagText;
+        RectTransform map, tag, canvasRect;
+        Image[] dots;
+        Image ballDot;
         GameObject settings, bannerBox;
         Image power;
         Stick stick;
@@ -48,13 +51,57 @@ namespace Pitchside
             var pad = Rect("Pad", safe);
             Stretch(pad, 28);
 
-            // Scoreboard, top-left, broadcast style.
-            var board = Img(pad, "Score", rounded, new Color(0.05f, 0.06f, 0.1f, 0.88f));
-            Place(board, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 0), new Vector2(420, 72));
-            score = Txt(board, "PIT  0 - 0  RIV", 34, Color.white, TextAnchor.MiddleLeft, FontStyle.Bold);
-            Stretch(score.rectTransform, 22);
-            clock = Txt(board, "0'", 30, new Color(1f, 0.85f, 0.2f), TextAnchor.MiddleRight, FontStyle.Bold);
-            Stretch(clock.rectTransform, 22);
+            canvasRect = (RectTransform)transform;
+            var m0 = Match.I;
+
+            // TV scorebug, top-left: [clock][badge] PIT 0 - 0 RIV [badge]
+            var board = Img(pad, "Score", rounded, new Color(0.04f, 0.07f, 0.2f, 0.92f));
+            Place(board, new Vector2(0, 1), new Vector2(0, 1), Vector2.zero, new Vector2(520, 64));
+            var clockBox = Img(board, "Clock", rounded, new Color(0.02f, 0.03f, 0.08f, 1f));
+            Place(clockBox, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(8, 0), new Vector2(124, 48));
+            clock = Txt(clockBox, "00:00", 30, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
+            Stretch(clock.rectTransform);
+            Badge(board, m0.home, 158);
+            Badge(board, m0.away, 474);
+            score = Txt(board, "", 28, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
+            Place(score.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(194, 0), new Vector2(244, 64));
+
+            // Commentary feed under the scorebug.
+            feed = Txt(pad, "", 24, new Color(1, 1, 1, 0.9f), TextAnchor.UpperLeft, FontStyle.Normal);
+            Place(feed.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(6, -76), new Vector2(520, 100));
+            feed.raycastTarget = false;
+            var sh = feed.gameObject.AddComponent<Shadow>();
+            sh.effectColor = new Color(0, 0, 0, 0.8f);
+
+            // Radar, bottom-centre.
+            var mapImg = Img(pad, "Radar", rounded, new Color(0.02f, 0.05f, 0.03f, 0.55f));
+            Place(mapImg, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 0), new Vector2(270, 172));
+            mapImg.raycastTarget = false;
+            map = mapImg.rectTransform;
+            var half = Img(map, "Halfway", null, new Color(1, 1, 1, 0.35f));
+            Place(half, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(2, 150));
+            dots = new Image[22];
+            int di = 0;
+            foreach (var t in new[] { m0.home, m0.away })
+                foreach (var pl in t.players)
+                {
+                    var d = Img(map, "Dot", circle, pl.isKeeper ? t.keeperColor : t.shirt);
+                    Place(d, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(12, 12));
+                    d.raycastTarget = false;
+                    dots[di++] = d;
+                }
+            ballDot = Img(map, "BallDot", circle, Color.white);
+            Place(ballDot, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(9, 9));
+            ballDot.raycastTarget = false;
+
+            // Name tag over the controlled player (lives on the full canvas, follows the player).
+            var tagImg = Img(transform, "Tag", rounded, new Color(1f, 0.84f, 0.1f, 0.95f));
+            Place(tagImg, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(200, 36));
+            tagImg.raycastTarget = false;
+            tag = tagImg.rectTransform;
+            tagText = Txt(tagImg, "", 22, new Color(0.05f, 0.05f, 0.1f), TextAnchor.MiddleCenter, FontStyle.Bold);
+            Stretch(tagText.rectTransform);
+            tag.SetAsFirstSibling(); // behind the controls
 
             // Pause / settings, top-right.
             var pause = Img(pad, "Pause", circle, new Color(0.05f, 0.06f, 0.1f, 0.75f));
@@ -107,6 +154,18 @@ namespace Pitchside
             BuildSettings(transform);
         }
 
+        void Badge(Image board, Team t, float x)
+        {
+            var b = Img(board, t.code, circle, t.shirt);
+            Place(b, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(x, 0), new Vector2(38, 38));
+            b.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            var ring = b.gameObject.AddComponent<Outline>();
+            ring.effectColor = new Color(1, 1, 1, 0.7f);
+            ring.effectDistance = new Vector2(2, -2);
+            var l = Txt(b, t.code.Substring(0, 1), 22, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
+            Stretch(l.rectTransform);
+        }
+
         Hold Button(Transform parent, string label, Color c, Vector2 offset, float size, int fontSize)
         {
             var img = Img(parent, label, circle, new Color(c.r, c.g, c.b, 0.85f));
@@ -122,8 +181,39 @@ namespace Pitchside
         {
             var m = Match.I;
             if (!m) return;
-            score.text = $"{m.home.code}  {m.home.score} - {m.away.score}  {m.away.code}";
-            clock.text = Mathf.FloorToInt(m.Minute) + "'";
+            score.text = $"{m.home.code}   {m.home.score} - {m.away.score}   {m.away.code}";
+            float mins = m.Minute;
+            clock.text = $"{Mathf.FloorToInt(mins):00}:{Mathf.FloorToInt(mins % 1f * 60f):00}";
+            feed.text = string.Join("\n", m.feed);
+
+            int di = 0;
+            var mr = map.rect;
+            foreach (var t in new[] { m.home, m.away })
+                foreach (var pl in t.players)
+                {
+                    var pp = pl.transform.position;
+                    var d = dots[di++];
+                    d.rectTransform.anchoredPosition = new Vector2(pp.x / Match.HalfL * (mr.width / 2 - 8), pp.z / Match.HalfW * (mr.height / 2 - 8));
+                    d.color = pl == m.controlled ? new Color(1f, 0.84f, 0.1f) : (pl.isKeeper ? t.keeperColor : t.shirt);
+                }
+            var bp = m.ball.transform.position;
+            ballDot.rectTransform.anchoredPosition = new Vector2(bp.x / Match.HalfL * (mr.width / 2 - 8), bp.z / Match.HalfW * (mr.height / 2 - 8));
+            ballDot.transform.SetAsLastSibling();
+
+            var c = m.controlled;
+            var cam = Camera.main;
+            bool showTag = c && cam && !m.Frozen;
+            if (showTag)
+            {
+                var sp = cam.WorldToScreenPoint(c.transform.position + Vector3.up * 2.6f);
+                showTag = sp.z > 0;
+                if (showTag && RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, sp, null, out var lp))
+                {
+                    tag.anchoredPosition = lp;
+                    tagText.text = $"{c.number}  {c.playerName.ToUpperInvariant()}";
+                }
+            }
+            if (tag.gameObject.activeSelf != showTag) tag.gameObject.SetActive(showTag);
 
             if (charge > 0 && shootBtn.held) charge = Mathf.Min(1f, charge + Time.unscaledDeltaTime * 1.1f);
             power.transform.parent.gameObject.SetActive(charge > 0);

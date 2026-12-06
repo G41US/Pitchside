@@ -5,6 +5,8 @@ namespace Pitchside
     public class Player : MonoBehaviour
     {
         public Team team;
+        public string playerName;
+        public int number;
         public bool isKeeper;
         public Vector2 slot;            // formation slot: x -1 own goal .. +1 opponent goal, z -1..1
         public Vector3 velocity;

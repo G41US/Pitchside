@@ -28,6 +28,17 @@ namespace Pitchside
         public bool over, paused;
         public string banner;
         public System.Action changed;
+        public readonly List<string> feed = new List<string>();
+
+        static readonly int[] Numbers = { 1, 2, 5, 4, 3, 7, 8, 6, 11, 9, 10 };
+        static readonly string[] HomeNames = { "Adeyemi", "Okafor", "Brennan", "Silva", "Mensah", "Ikenna", "Duarte", "Kalu", "Reyes", "Nwosu", "Ekwueme" };
+        static readonly string[] AwayNames = { "Larsen", "Moreau", "Haddad", "Novak", "Bauer", "Costa", "Fischer", "Tanaka", "Walsh", "Ibarra", "Kovac" };
+
+        public void Event(string text)
+        {
+            feed.Add(text);
+            if (feed.Count > 3) feed.RemoveAt(0);
+        }
 
         // Input from the HUD.
         public Vector2 stick;
@@ -64,6 +75,8 @@ namespace Pitchside
                 for (int i = 0; i < Shape.Length; i++)
                 {
                     var p = Player.Create(t, Shape[i], i == 0);
+                    p.number = Numbers[i];
+                    p.playerName = (t == home ? HomeNames : AwayNames)[i];
                     t.players.Add(p);
                     if (i == 0) t.keeper = p;
                 }
@@ -83,6 +96,7 @@ namespace Pitchside
         public void Restart()
         {
             home.score = away.score = 0;
+            feed.Clear();
             clock = 0;
             over = false;
             paused = false;
@@ -387,6 +401,7 @@ namespace Pitchside
                 k.Act(Mathf.Abs(rel.z) > 0.9f || b.y > 1.6f ? "gk_dive" : "gk_catch");
                 if (Random.value < chance)
                 {
+                    Event($"Save by {k.playerName}");
                     ball.Take(k);
                     k.decide = 1.2f;
                 }
@@ -448,6 +463,7 @@ namespace Pitchside
             float vy = (target.y - pos.y + 0.5f * 9.81f * time * time) / time;
             p.transform.rotation = Quaternion.LookRotation(flat);
             p.Act("shoot");
+            Event($"{p.playerName} shoots");
             ball.Kick(flat.normalized * speed + Vector3.up * vy);
         }
 
@@ -461,6 +477,7 @@ namespace Pitchside
             if (Random.value < chance)
             {
                 owner.stunUntil = Time.time + 0.6f;
+                Event($"{p.playerName} wins the ball");
                 ball.Take(p);
                 if (p.team.user) controlled = p;
             }
@@ -498,14 +515,21 @@ namespace Pitchside
                 if (Mathf.Abs(b.z) < GoalHalf && b.y < GoalH) { Goal(scorer); return; }
                 Team defending = scorer.opp;
                 if (ball.lastTouch && ball.lastTouch.team == defending)
+                {
                     SetPiece(scorer, new Vector3(side * (HalfL - 0.4f), 0, Mathf.Sign(b.z) * (HalfW - 0.4f)), null);
+                    Event($"Corner to {scorer.code}");
+                }
                 else
+                {
                     SetPiece(defending, new Vector3(side * (HalfL - 5.5f), 0, 0), defending.keeper);
+                    Event($"Goal kick to {defending.code}");
+                }
             }
             else if (Mathf.Abs(b.z) > HalfW + Ball.Radius)
             {
                 Team t = ball.lastTouch ? ball.lastTouch.team.opp : home;
                 SetPiece(t, new Vector3(Mathf.Clamp(b.x, -HalfL + 1f, HalfL - 1f), 0, Mathf.Sign(b.z) * (HalfW - 0.3f)), null);
+                Event($"Throw-in to {t.code}");
             }
         }
 
@@ -526,6 +550,8 @@ namespace Pitchside
         {
             scorer.score++;
             foreach (var p in scorer.players) p.Act("celebrate");
+            var by = ball.lastTouch && ball.lastTouch.team == scorer ? ball.lastTouch.playerName : "Own goal";
+            Event($"{Mathf.FloorToInt(Minute)}' GOAL - {by}");
             banner = "GOAL!";
             bannerUntil = Time.time + 2.6f;
             freezeUntil = Time.time + 2.6f;
