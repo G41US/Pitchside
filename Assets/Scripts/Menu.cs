@@ -269,7 +269,7 @@ namespace Pitchside
             var club = Match.Clubs[c.club];
             var t = Img(pitch, p.name, null, Color.clear);
             var r = t.rectTransform;
-            r.anchorMin = r.anchorMax = new Vector2(Mathf.Lerp(0.095f, 0.89f, Mathf.InverseLerp(-0.97f, -0.1f, slot.x)), 0.5f + slot.y * 0.54f);
+            r.anchorMin = r.anchorMax = new Vector2(Mathf.Lerp(0.095f, 0.89f, Mathf.InverseLerp(-0.97f, -0.1f, slot.x)), 0.49f + slot.y * 0.5f);
             r.sizeDelta = new Vector2(150, 142);
             if (picked == i)
             {

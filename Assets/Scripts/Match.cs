@@ -117,12 +117,12 @@ namespace Pitchside
                     if (i == 0) t.keeper = p;
                 }
 
-            var m = World.Box("Marker", Vector3.zero, new Vector3(0.35f, 0.35f, 0.35f), World.Mat(new Color(1f, 0.85f, 0.1f), 0.6f), null, false, false);
+            var m = World.Box("Marker", Vector3.zero, new Vector3(0.35f, 0.35f, 0.35f), World.Mat(Ui.Accent, 0.2f), null, false, false);
             marker = m.transform;
             marker.localScale = Vector3.one * 0.25f;
             var r = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             Destroy(r.GetComponent<Collider>());
-            r.GetComponent<Renderer>().sharedMaterial = World.Mat(new Color(1f, 0.85f, 0.1f), 0.2f);
+            r.GetComponent<Renderer>().sharedMaterial = World.Mat(Ui.Accent, 0.2f);
             r.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             r.transform.localScale = new Vector3(1.3f, 0.005f, 1.3f);
             ring = r.transform;

@@ -101,15 +101,15 @@ namespace Pitchside
 
             // TV scorebug, top-left: [clock][badge] PIT 0 - 0 RIV [badge]
             var board = Img(pad, "Score", rounded, new Color(Ink.r, Ink.g, Ink.b, 0.92f));
-            Place(board, new Vector2(0, 1), new Vector2(0, 1), Vector2.zero, new Vector2(520, 64));
+            Place(board, new Vector2(0, 1), new Vector2(0, 1), Vector2.zero, new Vector2(440, 64));
             var clockBox = Img(board, "Clock", rounded, PanelUp);
             Place(clockBox, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(8, 0), new Vector2(124, 48));
             clock = Txt(clockBox, "00:00", 30, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
             Stretch(clock.rectTransform);
             At(Crest(board, Match.Clubs[Career.I.club], 48), 0, 0.5f, 140, 0, 48, 48);
-            At(Crest(board, Match.Clubs[opponent], 48), 0, 0.5f, 454, 0, 48, 48);
+            At(Crest(board, Match.Clubs[opponent], 48), 0, 0.5f, 380, 0, 48, 48);
             score = Txt(board, "", 28, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
-            Place(score.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(194, 0), new Vector2(244, 64));
+            Place(score.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(188, 0), new Vector2(192, 64));
 
             // Commentary feed under the scorebug.
             feed = Txt(pad, "", 24, new Color(1, 1, 1, 0.9f), TextAnchor.UpperLeft, FontStyle.Normal);
@@ -218,7 +218,7 @@ namespace Pitchside
             bool showB = !string.IsNullOrEmpty(m.banner);
             if (bannerBox.activeSelf != showB) bannerBox.SetActive(showB);
             if (showB) bannerText.text = m.banner;
-            score.text = $"{m.home.code}   {m.home.score} - {m.away.score}   {m.away.code}";
+            score.text = $"{m.home.code}  {m.home.score} - {m.away.score}  {m.away.code}";
             float mins = m.Minute;
             clock.text = $"{Mathf.FloorToInt(mins):00}:{Mathf.FloorToInt(mins % 1f * 60f):00}";
             feed.text = string.Join("\n", m.feed);
