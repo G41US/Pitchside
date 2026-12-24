@@ -50,23 +50,11 @@ jobs:
           timeout 120 "$exe" -batchmode -nographics -smoketest -logFile - > player.log 2>&1 || echo "exit $?"
           grep -E "PITCHSIDE|Exception" player.log | head -20 || true
           grep -q "PITCHSIDE CAREER OK" player.log && grep -q "PITCHSIDE SMOKE minute" player.log && ! grep -q "Exception" player.log
-      - name: Photograph every screen
-        continue-on-error: true
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 mesa-utils
-          exe=$(find "$PWD/build/StandaloneLinux64" -maxdepth 1 -type f -name 'Pitchside*' ! -name '*.so' | head -1)
-          mkdir -p shots
-          export SHOTS_DIR="$PWD/shots" LIBGL_ALWAYS_SOFTWARE=1
-          for size in 2400x1080 1920x1200; do
-            timeout 400 xvfb-run -a -s "-screen 0 ${size}x24 +extension GLX" "$exe" -force-glcore -shots -noshadows \
-              -screen-fullscreen 0 -screen-width "${size%x*}" -screen-height "${size#*x}" -logFile "shots/$size.log" || echo "exit $?"
-          done
-          ls -la shots
-      - if: always()
+      - if: github.ref != 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
-          name: shots
-          path: shots
+          name: linux
+          path: build/StandaloneLinux64
       - if: always()
         uses: actions/upload-artifact@v4
         with:

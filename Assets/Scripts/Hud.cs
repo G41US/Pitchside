@@ -315,7 +315,7 @@ namespace Pitchside
             right.enabled = share < 0.98f;
         }
 
-        // CI only: walks through every screen and saves pictures of them.
+        // Testing only (-shots): walks through every screen and saves pictures of them.
         IEnumerator Shots()
         {
             var dir = System.Environment.GetEnvironmentVariable("SHOTS_DIR") ?? ".";
