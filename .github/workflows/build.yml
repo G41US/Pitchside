@@ -2,14 +2,14 @@ name: Build APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, career-mode]
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: build
+  group: build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -49,7 +49,24 @@ jobs:
           # Script-only run: a GPU-less runner can't present frames, so rendering is checked on the phone.
           timeout 120 "$exe" -batchmode -nographics -smoketest -logFile - > player.log 2>&1 || echo "exit $?"
           grep -E "PITCHSIDE|Exception" player.log | head -20 || true
-          grep -q "PITCHSIDE SMOKE minute" player.log && ! grep -q "Exception" player.log
+          grep -q "PITCHSIDE CAREER OK" player.log && grep -q "PITCHSIDE SMOKE minute" player.log && ! grep -q "Exception" player.log
+      - name: Photograph every screen
+        continue-on-error: true
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 mesa-utils
+          exe=$(find "$PWD/build/StandaloneLinux64" -maxdepth 1 -type f -name 'Pitchside*' ! -name '*.so' | head -1)
+          mkdir -p shots
+          export SHOTS_DIR="$PWD/shots" LIBGL_ALWAYS_SOFTWARE=1
+          for size in 2400x1080 1920x1200; do
+            timeout 400 xvfb-run -a -s "-screen 0 ${size}x24 +extension GLX" "$exe" -force-glcore -shots -noshadows \
+              -screen-fullscreen 0 -screen-width "${size%x*}" -screen-height "${size#*x}" -logFile "shots/$size.log" || echo "exit $?"
+          done
+          ls -la shots
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: shots
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -101,7 +118,14 @@ jobs:
       - name: Collect APK
         run: cp "$(find build -name '*.apk' | head -1)" Pitchside.apk
 
+      - if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: Pitchside.apk
+
       - name: Release
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSION }}

@@ -55,11 +55,15 @@ namespace Pitchside
             cam.transform.position = new Vector3(0, 23, -58);
             cam.gameObject.AddComponent<BroadcastCam>().target = ball.transform;
             cam.gameObject.AddComponent<Director>();
+            camGo.AddComponent<AudioListener>();
             PostFx(cam);
             camGo.SetActive(true);
+            new GameObject("Sound").AddComponent<Sound>();
 
             var match = new GameObject("Match").AddComponent<Match>();
             match.Init(ball, cam);
+            Career.Load();
+            if (Has("-smoketest")) Career.SelfCheck();
             if (!Has("-nohud")) new GameObject("HUD").AddComponent<Hud>();
             Debug.Log("PITCHSIDE BOOT OK");
         }
@@ -432,7 +436,7 @@ namespace Pitchside
                 return;
             }
             var b = target.position;
-            // eFootball-style "dynamic wide": side-on, close enough to read the players.
+            // Side-on TV angle, close enough to read the players.
             var want = new Vector3(Mathf.Clamp(b.x, -44f, 44f), 16f, Mathf.Clamp(b.z, -30f, 30f) * 0.6f - 34f);
             transform.position = Vector3.SmoothDamp(transform.position, want, ref vel, 0.35f);
             var lookT = new Vector3(b.x, 0f, b.z * 0.85f);

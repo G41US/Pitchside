@@ -30,6 +30,14 @@ namespace Pitchside
 
         public void MenuOrbit() => Run(Orbit());
 
+        // Hands the camera straight back to the match.
+        public void Cut()
+        {
+            if (running != null) StopCoroutine(running);
+            running = null;
+            Busy = false;
+        }
+
         IEnumerator Orbit()
         {
             while (true)

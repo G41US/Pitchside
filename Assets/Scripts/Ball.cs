@@ -44,6 +44,7 @@ namespace Pitchside
             owner = null;
             rb.isKinematic = false;
             rb.velocity = velocity;
+            Sound.I?.Kick(velocity.magnitude / 28f);
             rb.angularVelocity = Vector3.Cross(Vector3.up, velocity) * 2f;
             kickerLockUntil = Time.time + 0.4f;
             anyLockUntil = Time.time + 0.08f;

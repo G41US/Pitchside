@@ -4,19 +4,16 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.Networking;
 using UnityEngine.UI;
+using static Pitchside.Ui;
 
 namespace Pitchside
 {
     public class Hud : MonoBehaviour
     {
         const string Repo = "G41US/Pitchside";
-        static readonly Color Blue = new Color(0.04f, 0.52f, 1f), Red = new Color(1f, 0.23f, 0.19f),
-            Green = new Color(0.2f, 0.78f, 0.35f), Gray = new Color(0.56f, 0.56f, 0.58f),
-            Card = new Color(0.11f, 0.11f, 0.12f, 0.97f), Row = new Color(0.17f, 0.17f, 0.18f);
+        static readonly Color Card = new Color(0.11f, 0.11f, 0.12f, 0.98f), Row = new Color(0.17f, 0.17f, 0.18f);
 
-        Font font;
-        Sprite circle, rounded;
-        Text score, clock, bannerText, status, updateLabel, versionText, feed, tagText;
+        Text newLabel, score, clock, bannerText, status, updateLabel, versionText, feed, tagText;
         RectTransform map, tag, canvasRect;
         Image[] dots;
         Image ballDot;
@@ -27,15 +24,14 @@ namespace Pitchside
         float charge;
         string apkUrl;
         RectTransform padRoot, gameRoot;
-        GameObject menu;
-        bool built;
-        int homeClub, awayClub = 1;
+        Menu menu;
+        GameObject report, restartRow, leaveRow, newRow;
+        bool built, league;
+        int opponent;
 
         void Start()
         {
-            font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            circle = MakeSprite(128, 64, 0);
-            rounded = MakeSprite(64, 22, 22);
+            Ui.Init();
 
             if (!FindObjectOfType<EventSystem>())
                 new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
@@ -45,37 +41,58 @@ namespace Pitchside
             var scaler = gameObject.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920, 1080);
-            scaler.matchWidthOrHeight = 1f;
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand; // never less than 1920 x 1080 units, so 4:3 tablets fit too
             gameObject.AddComponent<GraphicRaycaster>();
 
             // Everything interactive lives inside the safe area (camera cutout, rounded corners, nav bar).
-            var safe = Rect("Safe", transform);
+            var safe = Node("Safe", transform);
             Stretch(safe);
             safe.gameObject.AddComponent<SafeArea>();
-            var pad = Rect("Pad", safe);
+            var pad = Node("Pad", safe);
             Stretch(pad, 28);
             padRoot = pad;
 
-            BuildMenu();
+            menu = Menu.Create(transform);
+            menu.play = (opp, inLeague) => StartMatch(opp, inLeague, true);
+            menu.openSettings = OpenSettings;
             BuildSettings(transform);
-            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-smoketest") >= 0)
-                StartMatch(0, 1, false);
-            else
-                Director.I.MenuOrbit();
+            var args = System.Environment.GetCommandLineArgs();
+            if (System.Array.IndexOf(args, "-shots") >= 0) StartCoroutine(Shots());
+            else if (System.Array.IndexOf(args, "-smoketest") >= 0)
+            {
+                Career.Begin(0);
+                StartMatch(1, true, false);
+            }
+            else GoMenu("matchday");
         }
 
-        void StartMatch(int h, int a, bool intro)
+        void GoMenu(string tab)
         {
-            menu.SetActive(false);
-            Match.I.Setup(h, a);
+            Match.I.Teardown();
+            built = false;
+            if (gameRoot) Destroy(gameRoot.gameObject);
+            if (tag) Destroy(tag.gameObject);
+            if (bannerBox) Destroy(bannerBox);
+            if (report) Destroy(report);
+            menu.Show(tab);
+            Director.I.MenuOrbit();
+        }
+
+        void StartMatch(int opp, bool inLeague, bool intro)
+        {
+            opponent = opp;
+            league = inLeague;
+            menu.gameObject.SetActive(false);
+            var c = Career.I;
+            Match.I.Setup(c.club, c.squad, c.Shape, opp, Career.SquadOf(opp, c.season), Career.Formations[opp % 3]);
             BuildGame();
             if (intro) Director.I.Intro(Match.I.StartPlay);
-            else Match.I.StartPlay();
+            else { Director.I.Cut(); Match.I.StartPlay(); }
         }
 
         void BuildGame()
         {
-            gameRoot = Rect("Game", padRoot);
+            gameRoot = Node("Game", padRoot);
             Stretch(gameRoot);
             var pad = gameRoot;
 
@@ -83,14 +100,14 @@ namespace Pitchside
             var m0 = Match.I;
 
             // TV scorebug, top-left: [clock][badge] PIT 0 - 0 RIV [badge]
-            var board = Img(pad, "Score", rounded, new Color(0.04f, 0.07f, 0.2f, 0.92f));
+            var board = Img(pad, "Score", rounded, new Color(Ink.r, Ink.g, Ink.b, 0.92f));
             Place(board, new Vector2(0, 1), new Vector2(0, 1), Vector2.zero, new Vector2(520, 64));
-            var clockBox = Img(board, "Clock", rounded, new Color(0.02f, 0.03f, 0.08f, 1f));
+            var clockBox = Img(board, "Clock", rounded, PanelUp);
             Place(clockBox, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(8, 0), new Vector2(124, 48));
             clock = Txt(clockBox, "00:00", 30, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
             Stretch(clock.rectTransform);
-            Badge(board, m0.home, 158);
-            Badge(board, m0.away, 474);
+            At(Crest(board, Match.Clubs[Career.I.club], 48), 0, 0.5f, 140, 0, 48, 48);
+            At(Crest(board, Match.Clubs[opponent], 48), 0, 0.5f, 454, 0, 48, 48);
             score = Txt(board, "", 28, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
             Place(score.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(194, 0), new Vector2(244, 64));
 
@@ -123,11 +140,11 @@ namespace Pitchside
             ballDot.raycastTarget = false;
 
             // Name tag over the controlled player (lives on the full canvas, follows the player).
-            var tagImg = Img(transform, "Tag", rounded, new Color(1f, 0.84f, 0.1f, 0.95f));
+            var tagImg = Img(transform, "Tag", rounded, Accent);
             Place(tagImg, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(200, 36));
             tagImg.raycastTarget = false;
             tag = tagImg.rectTransform;
-            tagText = Txt(tagImg, "", 22, new Color(0.05f, 0.05f, 0.1f), TextAnchor.MiddleCenter, FontStyle.Bold);
+            tagText = Txt(tagImg, "", 22, Ink, TextAnchor.MiddleCenter, FontStyle.Bold);
             Stretch(tagText.rectTransform);
             tag.SetAsFirstSibling(); // behind the controls
 
@@ -152,14 +169,14 @@ namespace Pitchside
             stick.knob = knob.rectTransform;
 
             // Action buttons, bottom-right.
-            shootBtn = Button(pad, "SHOOT", Red, new Vector2(-40, 40), 200, 38);
+            shootBtn = Pad(pad, "SHOOT", Accent, new Vector2(-40, 40), 200, 38);
             shootBtn.down = () => charge = 0.0001f;
             shootBtn.up = () => { Match.I.ShootReleased(charge); charge = 0; };
-            Button(pad, "PASS", Blue, new Vector2(-270, 30), 160, 32).down = () => Match.I.PassPressed();
-            var sprint = Button(pad, "SPRINT", Green, new Vector2(-60, 270), 150, 28);
+            Pad(pad, "PASS", Blue, new Vector2(-270, 30), 160, 32).down = () => Match.I.PassPressed();
+            var sprint = Pad(pad, "SPRINT", Green, new Vector2(-60, 270), 150, 28);
             sprint.down = () => Match.I.sprintHeld = true;
             sprint.up = () => Match.I.sprintHeld = false;
-            Button(pad, "SWITCH", Gray, new Vector2(-250, 230), 120, 24).down = () => Match.I.SwitchPressed();
+            Pad(pad, "SWITCH", Gray, new Vector2(-250, 230), 120, 24).down = () => Match.I.SwitchPressed();
 
             var powerBack = Img(pad, "Power", rounded, new Color(0, 0, 0, 0.5f));
             Place(powerBack, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-60, 255), new Vector2(160, 16));
@@ -181,99 +198,7 @@ namespace Pitchside
             built = true;
         }
 
-        // ---------- Main menu ----------
-
-        void BuildMenu()
-        {
-            var bg = Img(transform, "Menu", null, new Color(0.01f, 0.02f, 0.06f, 0.55f));
-            Stretch(bg.rectTransform);
-            menu = bg.gameObject;
-            var inner = Rect("Inner", bg.transform);
-            inner.gameObject.AddComponent<SafeArea>();
-            var pad = Rect("Pad", inner);
-            Stretch(pad, 40);
-
-            var title = Txt(pad, "PITCHSIDE", 84, Color.white, TextAnchor.UpperLeft, FontStyle.Bold);
-            Place(title.rectTransform, new Vector2(0, 1), new Vector2(0, 1), Vector2.zero, new Vector2(800, 100));
-            var sub = Txt(pad, "MATCHDAY  ·  FRIENDLY", 28, new Color(1f, 0.84f, 0.1f), TextAnchor.UpperLeft, FontStyle.Bold);
-            Place(sub.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(4, -100), new Vector2(800, 40));
-
-            ClubCard(pad, "YOUR CLUB", -300, true);
-            ClubCard(pad, "OPPONENT", 300, false);
-
-            var go = Img(pad, "KickOff", rounded, new Color(1f, 0.84f, 0.1f));
-            Place(go, new Vector2(1, 0), new Vector2(1, 0), Vector2.zero, new Vector2(300, 96));
-            var gl = Txt(go, "Kick off", 40, new Color(0.05f, 0.05f, 0.1f), TextAnchor.MiddleCenter, FontStyle.Bold);
-            Stretch(gl.rectTransform);
-            gl.raycastTarget = false;
-            go.gameObject.AddComponent<Hold>().down = () => StartMatch(homeClub, awayClub, true);
-
-            var gear = Img(pad, "Settings", circle, new Color(1, 1, 1, 0.15f));
-            Place(gear, Vector2.one, Vector2.one, Vector2.zero, new Vector2(84, 84));
-            var gt = Txt(gear, "•••", 30, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
-            Stretch(gt.rectTransform);
-            gt.raycastTarget = false;
-            gear.gameObject.AddComponent<Hold>().down = OpenSettings;
-        }
-
-        void ClubCard(Transform parent, string label, float x, bool isHome)
-        {
-            var card = Img(parent, label, rounded, new Color(0.08f, 0.09f, 0.14f, 0.9f));
-            Place(card, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(x, -10), new Vector2(480, 440));
-            var l = Txt(card, label, 26, Gray, TextAnchor.UpperCenter, FontStyle.Bold);
-            Place(l.rectTransform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -24), new Vector2(400, 40));
-            var badge = Img(card, "Badge", circle, Color.white);
-            Place(badge, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 40), new Vector2(170, 170));
-            badge.rectTransform.pivot = new Vector2(0.5f, 0.5f);
-            var code = Txt(badge, "", 52, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
-            Stretch(code.rectTransform);
-            code.gameObject.AddComponent<Shadow>().effectColor = new Color(0, 0, 0, 0.5f);
-            var name = Txt(card, "", 38, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
-            Place(name.rectTransform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 120), new Vector2(440, 50));
-            name.rectTransform.pivot = new Vector2(0.5f, 0.5f);
-
-            System.Action refresh = () =>
-            {
-                var c = Match.Clubs[isHome ? homeClub : awayClub];
-                badge.color = c.shirt;
-                code.text = c.code;
-                name.text = c.name;
-            };
-            for (int side = -1; side <= 1; side += 2)
-            {
-                int step = side;
-                var arrow = Img(card, "Arrow", circle, new Color(1, 1, 1, 0.12f));
-                Place(arrow, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(side * 170, 50), new Vector2(76, 76));
-                arrow.rectTransform.pivot = new Vector2(0.5f, 0.5f);
-                var at = Txt(arrow, side < 0 ? "<" : ">", 40, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
-                Stretch(at.rectTransform);
-                at.raycastTarget = false;
-                arrow.gameObject.AddComponent<Hold>().down = () =>
-                {
-                    int n = Match.Clubs.Length;
-                    int other = isHome ? awayClub : homeClub;
-                    int v = isHome ? homeClub : awayClub;
-                    do v = (v + step + n) % n; while (v == other);
-                    if (isHome) homeClub = v; else awayClub = v;
-                    refresh();
-                };
-            }
-            refresh();
-        }
-
-        void Badge(Image board, Team t, float x)
-        {
-            var b = Img(board, t.code, circle, t.shirt);
-            Place(b, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(x, 0), new Vector2(38, 38));
-            b.rectTransform.pivot = new Vector2(0.5f, 0.5f);
-            var ring = b.gameObject.AddComponent<Outline>();
-            ring.effectColor = new Color(1, 1, 1, 0.7f);
-            ring.effectDistance = new Vector2(2, -2);
-            var l = Txt(b, t.code.Substring(0, 1), 22, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
-            Stretch(l.rectTransform);
-        }
-
-        Hold Button(Transform parent, string label, Color c, Vector2 offset, float size, int fontSize)
+        Hold Pad(Transform parent, string label, Color c, Vector2 offset, float size, int fontSize)
         {
             var img = Img(parent, label, circle, new Color(c.r, c.g, c.b, 0.85f));
             Place(img, new Vector2(1, 0), new Vector2(1, 0), offset, new Vector2(size, size));
@@ -288,7 +213,8 @@ namespace Pitchside
         {
             var m = Match.I;
             if (!m || !built) return;
-            if (gameRoot.gameObject.activeSelf != m.live) gameRoot.gameObject.SetActive(m.live);
+            bool show = m.live && !m.interval && !m.over;
+            if (gameRoot.gameObject.activeSelf != show) gameRoot.gameObject.SetActive(show);
             bool showB = !string.IsNullOrEmpty(m.banner);
             if (bannerBox.activeSelf != showB) bannerBox.SetActive(showB);
             if (showB) bannerText.text = m.banner;
@@ -305,7 +231,7 @@ namespace Pitchside
                     var pp = pl.transform.position;
                     var d = dots[di++];
                     d.rectTransform.anchoredPosition = new Vector2(pp.x / Match.HalfL * (mr.width / 2 - 8), pp.z / Match.HalfW * (mr.height / 2 - 8));
-                    d.color = pl == m.controlled ? new Color(1f, 0.84f, 0.1f) : (pl.isKeeper ? t.keeperColor : t.shirt);
+                    d.color = pl == m.controlled ? Accent : (pl.isKeeper ? t.keeperColor : t.shirt);
                 }
             var bp = m.ball.transform.position;
             ballDot.rectTransform.anchoredPosition = new Vector2(bp.x / Match.HalfL * (mr.width / 2 - 8), bp.z / Match.HalfW * (mr.height / 2 - 8));
@@ -331,7 +257,111 @@ namespace Pitchside
             power.rectTransform.anchorMax = new Vector2(charge, 1);
 
             m.stick = stick.value;
-            if (m.over && !settings.activeSelf) OpenSettings();
+            if ((m.over || m.interval) && !report) BuildReport();
+        }
+
+        // ---------- Half-time and full-time ----------
+
+        void BuildReport()
+        {
+            var m = Match.I;
+            var dim = Img(transform, "Report", null, new Color(Ink.r, Ink.g, Ink.b, 0.6f));
+            Stretch(dim.rectTransform);
+            report = dim.gameObject;
+            settings.transform.SetAsLastSibling();
+            var card = At(Img(dim, "Card", rounded, Panel), 0.5f, 0.5f, 0, 0, 1080, 860);
+            At(Txt(card, m.over ? "Full time" : "Half time", 40, Muted, TextAnchor.MiddleCenter, FontStyle.Bold), 0.5f, 1, 0, -24, 400, 52);
+            At(Crest(card, Match.Clubs[Career.I.club], 190), 0, 1, 90, -84, 190, 190);
+            At(Crest(card, Match.Clubs[opponent], 190), 1, 1, -90, -84, 190, 190);
+            At(Txt(card, $"{m.home.score} - {m.away.score}", 130, Chalk, TextAnchor.MiddleCenter, FontStyle.Bold), 0.5f, 1, 0, -100, 420, 150);
+            float all = Mathf.Max(m.home.possession + m.away.possession, 0.01f);
+            int poss = Mathf.RoundToInt(m.home.possession / all * 100);
+            StatRow(card, 310, "Possession", poss, 100 - poss, "%");
+            StatRow(card, 402, "Shots", m.home.shots, m.away.shots, "");
+            StatRow(card, 494, "On target", m.home.onTarget, m.away.onTarget, "");
+            StatRow(card, 586, "Tackles won", m.home.tackles, m.away.tackles, "");
+            string label = "Start second half";
+            Action next = () => { Destroy(report); report = null; m.SecondHalf(); };
+            if (m.over)
+            {
+                // Bank the result now, so closing the app here can't lose it.
+                int mine = m.home.score, theirs = m.away.score, coins;
+                if (league) coins = Career.I.FinishRound(mine, theirs);
+                else
+                {
+                    coins = Career.Reward(mine, theirs, false);
+                    Career.I.coins += coins;
+                    Career.I.Save();
+                }
+                label = $"Collect {Num(coins)} coins";
+                next = () => GoMenu(league ? "league" : "matchday");
+            }
+            var b = Ui.Button(card, label, Accent, next, 42);
+            Place((RectTransform)b.transform, Vector2.zero, new Vector2(1, 0), new Vector2(0, 92), new Vector2(-72, 112));
+        }
+
+        static void StatRow(Component card, float y, string label, int a, int b, string unit)
+        {
+            var row = Strip(Node(label, card), y, 80, 90);
+            At(Txt(row, a + unit, 42, Chalk, TextAnchor.MiddleLeft, FontStyle.Bold), 0, 1, 0, 0, 160, 50);
+            At(Txt(row, b + unit, 42, Chalk, TextAnchor.MiddleRight, FontStyle.Bold), 1, 1, 0, 0, 160, 50);
+            At(Txt(row, label, 30, Muted, TextAnchor.MiddleCenter, FontStyle.Normal), 0.5f, 1, 0, 0, 400, 50);
+            float share = a + b == 0 ? 0.5f : (float)a / (a + b);
+            var left = Img(row, "Bar", null, Accent);
+            var right = Img(row, "Bar", null, Muted);
+            Place(left, Vector2.zero, new Vector2(share, 0), new Vector2(-2, 12), new Vector2(-4, 10));
+            Place(right, new Vector2(share, 0), new Vector2(1, 0), new Vector2(2, 12), new Vector2(-4, 10));
+            left.enabled = share > 0.02f;
+            right.enabled = share < 0.98f;
+        }
+
+        // CI only: walks through every screen and saves pictures of them.
+        IEnumerator Shots()
+        {
+            var dir = System.Environment.GetEnvironmentVariable("SHOTS_DIR") ?? ".";
+            IEnumerator Snap(string n)
+            {
+                for (int i = 0; i < 4; i++) yield return null;
+                yield return new WaitForEndOfFrame();
+                ScreenCapture.CaptureScreenshot($"{dir}/{Screen.width}x{Screen.height}-{n}.png");
+                yield return null;
+                yield return null;
+            }
+            Career.Delete();
+            GoMenu("matchday");
+            yield return Snap("1-club");
+            Career.Begin(0);
+            Career.I.FinishRound(2, 1);
+            Career.I.FinishRound(1, 1);
+            Career.I.coins = 12450;
+            foreach (var t in new[] { "matchday", "squad", "market", "league" }) { menu.Show(t); yield return Snap("2-" + t); }
+            menu.Show("squad");
+            foreach (var t in menu.GetComponentsInChildren<Tap>()) if (t.name == Career.I.squad[12].name) { t.act(); break; }
+            yield return Snap("3-squad-picked");
+            OpenSettings();
+            yield return Snap("4-settings");
+            CloseSettings();
+            StartMatch(1, true, false);
+            yield return new WaitForSeconds(4);
+            yield return Snap("5-match");
+            OpenSettings();
+            yield return Snap("6-pause");
+            CloseSettings();
+            Match.I.clock = Match.MatchSeconds / 2;
+            yield return new WaitForSeconds(1);
+            yield return Snap("7-half");
+            Destroy(report);
+            report = null;
+            Match.I.SecondHalf();
+            yield return new WaitForSeconds(4);
+            yield return Snap("8-second-half");
+            Match.I.clock = Match.MatchSeconds;
+            yield return new WaitForSeconds(1);
+            yield return Snap("9-full");
+            GoMenu("league");
+            yield return Snap("10-after");
+            Debug.Log("PITCHSIDE SHOTS OK");
+            Application.Quit(0);
         }
 
         // ---------- Settings (iOS-style grouped sheet) ----------
@@ -343,7 +373,7 @@ namespace Pitchside
             settings = dim.gameObject;
 
             var card = Img(dim, "Card", rounded, Card);
-            Place(card, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(760, 700));
+            Place(card, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(760, 780));
 
             var title = Txt(card, "Settings", 46, Color.white, TextAnchor.UpperLeft, FontStyle.Bold);
             Place(title.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(40, -36), new Vector2(400, 60));
@@ -352,7 +382,8 @@ namespace Pitchside
             var done = Txt(card, "Done", 36, Blue, TextAnchor.MiddleRight, FontStyle.Bold);
             Place(done.rectTransform, Vector2.one, Vector2.one, new Vector2(-40, -36), new Vector2(160, 60));
             done.rectTransform.pivot = Vector2.one;
-            done.gameObject.AddComponent<Hold>().down = CloseSettings;
+            OnTap(done, CloseSettings);
+            done.raycastTarget = true;
 
             float y = -140;
             var verRow = RowAt(card, ref y, "Version");
@@ -363,20 +394,40 @@ namespace Pitchside
             updateLabel = upd.GetComponentInChildren<Text>();
             updateLabel.text = "Check for Updates";
             updateLabel.color = Blue;
-            upd.gameObject.AddComponent<Hold>().down = OnUpdatePressed;
+            OnTap(upd.GetComponent<Image>(), OnUpdatePressed);
 
             status = Txt(card, "", 26, Gray, TextAnchor.UpperLeft, FontStyle.Normal);
             Place(status.rectTransform, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, y + 10), new Vector2(-80, 40));
             status.rectTransform.pivot = new Vector2(0.5f, 1);
             y -= 50;
 
-            var resume = RowAt(card, ref y, "Resume");
-            resume.GetComponentInChildren<Text>().color = Blue;
-            resume.gameObject.AddComponent<Hold>().down = CloseSettings;
+            var snd = RowAt(card, ref y, "Sound");
+            var sndText = Txt(snd, Sound.On ? "On" : "Off", 32, Gray, TextAnchor.MiddleRight, FontStyle.Normal);
+            Stretch(sndText.rectTransform, 30);
+            OnTap(snd.GetComponent<Image>(), () => { Sound.On = !Sound.On; sndText.text = Sound.On ? "On" : "Off"; });
 
+            // The last two places hold match actions during a match, and the career reset otherwise.
+            float shared = y;
             var restart = RowAt(card, ref y, "Restart Match");
             restart.GetComponentInChildren<Text>().color = Red;
-            restart.gameObject.AddComponent<Hold>().down = () => { if (Match.I.home != null) Match.I.Restart(); CloseSettings(); };
+            OnTap(restart.GetComponent<Image>(), () => { CloseSettings(); Match.I.Restart(); });
+            restartRow = restart.gameObject;
+            var leave = RowAt(card, ref y, "Leave Match");
+            leave.GetComponentInChildren<Text>().color = Red;
+            OnTap(leave.GetComponent<Image>(), () => { CloseSettings(); GoMenu("matchday"); });
+            leaveRow = leave.gameObject;
+            y = shared;
+            var fresh = RowAt(card, ref y, "New Career");
+            newLabel = fresh.GetComponentInChildren<Text>();
+            newLabel.color = Red;
+            OnTap(fresh.GetComponent<Image>(), () =>
+            {
+                if (newLabel.text == "New Career") { newLabel.text = "Tap again to erase this career"; return; }
+                Career.Delete();
+                CloseSettings();
+                GoMenu("matchday");
+            });
+            newRow = fresh.gameObject;
 
             settings.SetActive(false);
         }
@@ -398,12 +449,15 @@ namespace Pitchside
             settings.SetActive(true);
             Match.I.paused = true;
             Time.timeScale = 0;
-            if (Match.I.over && Match.I.home != null) status.text = $"Full time: {Match.I.home.code} {Match.I.home.score} - {Match.I.away.score} {Match.I.away.code}";
+            bool playing = Match.I.home != null;
+            restartRow.SetActive(playing);
+            leaveRow.SetActive(playing);
+            newRow.SetActive(!playing && Career.I != null);
+            newLabel.text = "New Career";
         }
 
         void CloseSettings()
         {
-            if (Match.I.over) Match.I.Restart();
             settings.SetActive(false);
             Match.I.paused = false;
             Time.timeScale = 1;
@@ -448,75 +502,6 @@ namespace Pitchside
                 status.text = $"Version {rel.tag_name.TrimStart('v')} is available.";
                 updateLabel.text = "Download and Install";
             }
-        }
-
-        // ---------- UI helpers ----------
-
-        static Sprite MakeSprite(int size, float radius, int border)
-        {
-            var t = new Texture2D(size, size, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
-            var px = new Color[size * size];
-            float r = radius, h = size / 2f;
-            for (int y = 0; y < size; y++)
-            for (int x = 0; x < size; x++)
-            {
-                // Signed distance to a rounded square (a circle when radius == half size).
-                float dx = Mathf.Max(Mathf.Abs(x + 0.5f - h) - (h - r), 0), dy = Mathf.Max(Mathf.Abs(y + 0.5f - h) - (h - r), 0);
-                float d = Mathf.Sqrt(dx * dx + dy * dy) - r;
-                px[y * size + x] = new Color(1, 1, 1, Mathf.Clamp01(0.5f - d));
-            }
-            t.SetPixels(px);
-            t.Apply();
-            return Sprite.Create(t, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100, 0, SpriteMeshType.FullRect, new Vector4(border, border, border, border));
-        }
-
-        static RectTransform Rect(string name, Transform parent)
-        {
-            var g = new GameObject(name, typeof(RectTransform));
-            g.transform.SetParent(parent, false);
-            return (RectTransform)g.transform;
-        }
-
-        static void Stretch(RectTransform r, float inset = 0)
-        {
-            r.anchorMin = Vector2.zero;
-            r.anchorMax = Vector2.one;
-            r.offsetMin = new Vector2(inset, inset);
-            r.offsetMax = new Vector2(-inset, -inset);
-        }
-
-        static void Place(Graphic g, Vector2 min, Vector2 max, Vector2 pos, Vector2 size) => Place(g.rectTransform, min, max, pos, size);
-
-        static void Place(RectTransform r, Vector2 min, Vector2 max, Vector2 pos, Vector2 size)
-        {
-            r.anchorMin = min;
-            r.anchorMax = max;
-            r.pivot = min == max ? min : new Vector2(0.5f, 0.5f);
-            r.anchoredPosition = pos;
-            r.sizeDelta = size;
-        }
-
-        Image Img(Component parent, string name, Sprite s, Color c)
-        {
-            var img = Rect(name, parent.transform).gameObject.AddComponent<Image>();
-            img.sprite = s;
-            img.color = c;
-            if (s && s.border != Vector4.zero) { img.type = Image.Type.Sliced; }
-            return img;
-        }
-
-        Text Txt(Component parent, string s, int size, Color c, TextAnchor a, FontStyle st)
-        {
-            var t = Rect("Text", parent.transform).gameObject.AddComponent<Text>();
-            t.font = font;
-            t.text = s;
-            t.fontSize = size;
-            t.color = c;
-            t.alignment = a;
-            t.fontStyle = st;
-            t.horizontalOverflow = HorizontalWrapMode.Overflow;
-            t.verticalOverflow = VerticalWrapMode.Overflow; // short rows were clipping the text away
-            return t;
         }
     }
 

@@ -7,6 +7,8 @@ namespace Pitchside
         public Team team;
         public string playerName;
         public int number;
+        public Footballer stats;        // null for the referee
+        public bool misplaced;          // out of position: every skill suffers
         public bool isKeeper;
         public Vector2 slot;            // formation slot: x -1 own goal .. +1 opponent goal, z -1..1
         public Vector3 velocity;
@@ -22,6 +24,9 @@ namespace Pitchside
         static GameObject model;
         static RuntimeAnimatorController keeperAnim;
         static bool modelLoaded;
+
+        // 0 = poor, 1 = elite.
+        public float Skill(int value) => Mathf.InverseLerp(42f, 92f, value - (misplaced ? 10 : 0));
 
         static readonly Color[] Skins =
         {
@@ -112,6 +117,13 @@ namespace Pitchside
             return pivot;
         }
 
+        void OnDestroy()
+        {
+            if (!anim) return;
+            foreach (var r in GetComponentsInChildren<Renderer>())
+                foreach (var m in r.materials) Destroy(m); // kit materials are per player
+        }
+
         public void Act(string trigger)
         {
             if (anim && triggers.Contains(trigger)) anim.SetTrigger(trigger);
@@ -139,7 +151,7 @@ namespace Pitchside
             if (dt <= 0) return;
             decide -= dt;
             tackleCd -= dt;
-            float top = (sprinting ? SprintSpeed : Speed) * (HasBall ? 0.9f : 1f) * (isKeeper ? 1.1f : 1f);
+            float top = (sprinting ? SprintSpeed : Speed) * (HasBall ? 0.9f : 1f) * (isKeeper ? 1.1f : stats == null ? 1f : Mathf.Lerp(0.9f, 1.08f, Skill(stats.pace)));
             if (Time.time < stunUntil) top *= 0.3f;
             velocity = Vector3.MoveTowards(velocity, moveDir * top, 22f * dt);
             var pos = transform.position + velocity * dt;
