@@ -276,7 +276,7 @@ namespace Pitchside
 
             m.stick = stick.value;
             // The same three buttons attack and defend.
-            bool att = m.Attacking || !m.ball.owner;
+            bool att = !m.ball.lastTouch || m.ball.lastTouch.team == m.home; // steady while a pass is in the air
             shootText.text = att ? "SHOOT" : "TACKLE";
             passText.text = att ? "PASS" : "PRESS";
             throughText.text = att ? "THROUGH" : "SWITCH";

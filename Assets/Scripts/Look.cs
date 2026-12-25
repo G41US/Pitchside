@@ -15,7 +15,7 @@ namespace Pitchside
             new Color(0.4f, 0.26f, 0.19f), new Color(0.48f, 0.32f, 0.23f), new Color(0.56f, 0.38f, 0.28f), new Color(0.64f, 0.45f, 0.33f),
             new Color(0.86f, 0.67f, 0.54f), new Color(0.94f, 0.76f, 0.64f)
         };
-        static readonly string[] Styles = { "Hair_Buzz", "Hair_Short", "Hair_Afro", "Hair_Swept", "Hair_Mohawk", "" };
+        static readonly string[] Styles = { "Hair_Buzz", "Hair_Short", "Hair_Afro", "Hair_Swept", "Hair_Mohawk", "", "Hair_Short", "Hair_Buzz" };
         static readonly Dictionary<string, Color32[]> bases = new Dictionary<string, Color32[]>();
         static Texture2D[] skins;
         static Texture2D eye, digits;

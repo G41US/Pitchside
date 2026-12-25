@@ -154,7 +154,7 @@ namespace Pitchside
             var key = new GameObject("Floodlights").AddComponent<Light>();
             key.type = LightType.Directional;
             key.color = new Color(1f, 0.98f, 0.94f);
-            key.intensity = 1.05f;
+            key.intensity = 0.92f;
             key.shadows = LightShadows.Soft;
             key.shadowStrength = 0.55f;
             key.transform.rotation = Quaternion.Euler(52f, 28f, 0f) /* from the camera's side, so faces are lit */;
@@ -162,7 +162,7 @@ namespace Pitchside
             var fill = new GameObject("Fill").AddComponent<Light>();
             fill.type = LightType.Directional;
             fill.color = new Color(0.8f, 0.86f, 1f);
-            fill.intensity = 0.55f;
+            fill.intensity = 0.45f;
             fill.shadows = LightShadows.None;
             fill.transform.rotation = Quaternion.Euler(45f, 208f, 0f);
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
