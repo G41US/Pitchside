@@ -49,6 +49,10 @@ namespace Pitchside
         public float clock;
         public bool over, paused, interval; // interval: half-time, waiting for the user
         public int half = 1;
+        public bool knockout, shootout;            // knockout: level after 90 minutes goes to penalties
+        public readonly int[] pens = new int[2], kicks = new int[2]; // user, opponent
+        bool nextKick;
+        float kickEnds;
         public string banner;
         public System.Action changed;
         public readonly List<string> feed = new List<string>();
@@ -153,10 +157,28 @@ namespace Pitchside
             feed.Clear();
             clock = 0;
             half = 1;
-            over = interval = paused = penalty = false;
+            over = interval = paused = penalty = shootout = nextKick = false;
+            pens[0] = pens[1] = kicks[0] = kicks[1] = 0;
             Time.timeScale = 1;
             banner = null;
             pendingKickoff = null;
+        }
+
+        // Half-time changes: same bodies, new men in the shirts.
+        public void ApplySquad(List<Footballer> squad, Formation shape)
+        {
+            var started = new HashSet<Footballer>();
+            foreach (var p in home.players) started.Add(p.stats);
+            int number = 12;
+            for (int i = 0; i < 11; i++)
+            {
+                var p = home.players[i];
+                p.stats = squad[i];
+                p.slot = shape.slots[i];
+                p.misplaced = p.stats.role != shape.roles[i];
+                p.playerName = p.stats.Surname;
+                if (!started.Contains(p.stats)) p.number = number++;
+            }
         }
 
         public void SecondHalf()
@@ -240,6 +262,7 @@ namespace Pitchside
                 return;
             }
             Referee();
+            if (shootout) { ShootoutThink(); return; }
 
             clock += dt;
             if (ball.owner) ball.owner.team.possession += dt;
@@ -252,6 +275,7 @@ namespace Pitchside
             }
             if (clock >= MatchSeconds)
             {
+                if (knockout && home.score == away.score) { StartShootout(); return; }
                 over = true;
                 Sound.I?.Whistle();
                 changed?.Invoke();
@@ -275,6 +299,7 @@ namespace Pitchside
         void LateUpdate()
         {
             if (!marker) return;
+            marker.gameObject.SetActive(!penalty && !shootout); // the close penalty camera would fill with it
             if (controlled)
             {
                 marker.position = controlled.transform.position + Vector3.up * (2.2f + Mathf.Sin(Time.time * 5f) * 0.06f);
@@ -343,7 +368,7 @@ namespace Pitchside
 
         public void PassPressed()
         {
-            if (Frozen || !controlled) return;
+            if (Frozen || penalty || shootout || !controlled) return;
             if (controlled.HasBall)
             {
                 var pref = StickWorld();
@@ -504,6 +529,12 @@ namespace Pitchside
             var d = target - k.transform.position; d.y = 0;
             k.Move(d.magnitude > 0.3f ? d.normalized * Mathf.Clamp01(d.magnitude / 2f) : Vector3.zero, true);
 
+            TrySave(k);
+        }
+
+        void TrySave(Player k)
+        {
+            var b = ball.transform.position;
             if (ball.owner || Time.time < k.saveLock || !ball.CanTake(k)) return;
             var rel = b - k.transform.position;
             if (new Vector2(rel.x, rel.z).magnitude < 2.2f && b.y < 2.7f)
@@ -515,7 +546,7 @@ namespace Pitchside
                 if (Random.value < chance)
                 {
                     Event($"Save by {k.playerName}");
-                    if (sp > 12f) t.opp.onTarget++;
+                    if (sp > 12f && !shootout) k.team.opp.onTarget++;
                     ball.Take(k);
                     k.decide = 1.2f;
                 }
@@ -580,7 +611,7 @@ namespace Pitchside
             float vy = (target.y - pos.y + 0.5f * 9.81f * time * time) / time;
             p.transform.rotation = Quaternion.LookRotation(flat);
             p.Act("shoot");
-            t.shots++;
+            if (!shootout) t.shots++;
             Event($"{p.playerName} shoots");
             ball.Kick(flat.normalized * speed + Vector3.up * vy);
         }
@@ -676,6 +707,63 @@ namespace Pitchside
             }
             // The keeper guesses a side once the ball is struck.
             keeper.Move(Vector3.zero, false);
+        }
+
+        // ---------- Shootout ----------
+
+        void StartShootout()
+        {
+            shootout = true;
+            penalty = false;
+            home.dir = away.dir = 1; // every kick at the same end
+            Sound.I?.Whistle();
+            Banner("PENALTY SHOOTOUT", 2f);
+            nextKick = true;
+            freezeUntil = Time.time + 2f;
+        }
+
+        void ShootoutThink()
+        {
+            if (nextKick)
+            {
+                nextKick = false;
+                int side = kicks[0] <= kicks[1] ? 0 : 1;
+                var team = side == 0 ? home : away;
+                StartPenalty(team, team.players[10 - kicks[side] % 10]);
+                Banner($"{penaltyTaker.playerName} to take", 2f);
+                return;
+            }
+            if (penalty)
+            {
+                PenaltyThink();
+                if (!penalty) kickEnds = Time.time + 2.5f;
+                return;
+            }
+            foreach (var p in AllPlayers()) p.Move(Vector3.zero, false);
+            var t = penaltyTaker.team;
+            TrySave(t.opp.keeper);
+            var b = ball.transform.position;
+            bool past = b.x > HalfL + Ball.Radius;
+            if (!past && !ball.owner && Time.time < kickEnds) return;
+            bool scored = past && Mathf.Abs(b.z) < GoalHalf && b.y < GoalH;
+            int i = t == home ? 0 : 1;
+            kicks[i]++;
+            if (scored)
+            {
+                pens[i]++;
+                Sound.I?.Roar(t.user ? 1f : 0.5f);
+            }
+            Banner(scored ? "SCORED" : ball.owner ? "SAVED" : "MISSED", 1.5f);
+            if (Career.ShootoutDecided(pens[0], pens[1], kicks[0], kicks[1]))
+            {
+                over = true;
+                banner = null;
+                Sound.I?.Whistle();
+                changed?.Invoke();
+                return;
+            }
+            nextKick = true;
+            freezeUntil = Time.time + 1.6f;
         }
 
         void Referee()

@@ -26,7 +26,8 @@ namespace Pitchside
         RectTransform padRoot, gameRoot;
         Menu menu;
         GameObject report, restartRow, leaveRow, newRow;
-        bool built, league;
+        bool built;
+        Kind kind;
         int opponent;
 
         void Start()
@@ -53,7 +54,7 @@ namespace Pitchside
             padRoot = pad;
 
             menu = Menu.Create(transform);
-            menu.play = (opp, inLeague) => StartMatch(opp, inLeague, true);
+            menu.play = (opp, k) => StartMatch(opp, k, true);
             menu.openSettings = OpenSettings;
             BuildSettings(transform);
             var args = System.Environment.GetCommandLineArgs();
@@ -61,7 +62,8 @@ namespace Pitchside
             else if (System.Array.IndexOf(args, "-smoketest") >= 0)
             {
                 Career.Begin(0);
-                StartMatch(1, true, false);
+                StartMatch(1, Kind.League, false);
+                StartCoroutine(Smoke());
             }
             else GoMenu("matchday");
         }
@@ -74,17 +76,19 @@ namespace Pitchside
             if (tag) Destroy(tag.gameObject);
             if (bannerBox) Destroy(bannerBox);
             if (report) Destroy(report);
+            menu.resume = null;
             menu.Show(tab);
             Director.I.MenuOrbit();
         }
 
-        void StartMatch(int opp, bool inLeague, bool intro)
+        void StartMatch(int opp, Kind k, bool intro)
         {
             opponent = opp;
-            league = inLeague;
+            kind = k;
             menu.gameObject.SetActive(false);
             var c = Career.I;
             Match.I.Setup(c.club, c.squad, c.Shape, opp, Career.SquadOf(opp, c.season), Career.Formations[opp % 3]);
+            Match.I.knockout = kind == Kind.Cup;
             BuildGame();
             if (intro) Director.I.Intro(Match.I.StartPlay);
             else { Director.I.Cut(); Match.I.StartPlay(); }
@@ -221,6 +225,11 @@ namespace Pitchside
             score.text = $"{m.home.code}  {m.home.score} - {m.away.score}  {m.away.code}";
             float mins = m.Minute;
             clock.text = $"{Mathf.FloorToInt(mins):00}:{Mathf.FloorToInt(mins % 1f * 60f):00}";
+            if (m.shootout) // the scorebug counts penalties
+            {
+                clock.text = "PENS";
+                score.text = $"{m.home.code}  {m.pens[0]} - {m.pens[1]}  {m.away.code}";
+            }
             feed.text = string.Join("\n", m.feed);
 
             int di = 0;
@@ -239,7 +248,7 @@ namespace Pitchside
 
             var c = m.controlled;
             var cam = Camera.main;
-            bool showTag = c && cam && !m.Frozen;
+            bool showTag = c && cam && !m.Frozen && !m.penalty && !m.shootout;
             if (showTag)
             {
                 var sp = cam.WorldToScreenPoint(c.transform.position + Vector3.up * 2.6f);
@@ -270,7 +279,8 @@ namespace Pitchside
             report = dim.gameObject;
             settings.transform.SetAsLastSibling();
             var card = At(Img(dim, "Card", rounded, Panel), 0.5f, 0.5f, 0, 0, 1080, 860);
-            At(Txt(card, m.over ? "Full time" : "Half time", 40, Muted, TextAnchor.MiddleCenter, FontStyle.Bold), 0.5f, 1, 0, -24, 400, 52);
+            string title = !m.over ? "Half time" : !m.shootout ? "Full time" : $"{(m.pens[0] > m.pens[1] ? "Won" : "Lost")} {m.pens[0]} - {m.pens[1]} on penalties";
+            At(Txt(card, title, 40, Muted, TextAnchor.MiddleCenter, FontStyle.Bold), 0.5f, 1, 0, -24, 400, 52);
             At(Crest(card, Match.Clubs[Career.I.club], 190), 0, 1, 90, -84, 190, 190);
             At(Crest(card, Match.Clubs[opponent], 190), 1, 1, -90, -84, 190, 190);
             At(Txt(card, $"{m.home.score} - {m.away.score}", 130, Chalk, TextAnchor.MiddleCenter, FontStyle.Bold), 0.5f, 1, 0, -100, 420, 150);
@@ -286,7 +296,8 @@ namespace Pitchside
             {
                 // Bank the result now, so closing the app here can't lose it.
                 int mine = m.home.score, theirs = m.away.score, coins;
-                if (league) coins = Career.I.FinishRound(mine, theirs);
+                if (kind == Kind.League) coins = Career.I.FinishRound(mine, theirs);
+                else if (kind == Kind.Cup) coins = Career.I.FinishCup(mine, theirs, m.pens[0], m.pens[1]);
                 else
                 {
                     coins = Career.Reward(mine, theirs, false);
@@ -294,10 +305,31 @@ namespace Pitchside
                     Career.I.Save();
                 }
                 label = $"Collect {Num(coins)} coins";
-                next = () => GoMenu(league ? "league" : "matchday");
+                if (kind == Kind.Cup && Career.I.cupStage == 3 && Career.I.InCup) label = $"You won the {Career.CupName}!  Collect {Num(coins)} coins";
+                next = () => GoMenu(kind == Kind.League ? "league" : kind == Kind.Cup ? "cup" : "matchday");
             }
             var b = Ui.Button(card, label, Accent, next, 42);
-            Place((RectTransform)b.transform, Vector2.zero, new Vector2(1, 0), new Vector2(0, 92), new Vector2(-72, 112));
+            Place((RectTransform)b.transform, new Vector2(m.over ? 0 : 0.5f, 0), new Vector2(1, 0), new Vector2(m.over ? 0 : -13, 92), new Vector2(m.over ? -72 : -46, 112));
+            if (m.over) return;
+            var change = Ui.Button(card, "Change team", PanelUp, ChangeTeam, 42);
+            Place((RectTransform)change.transform, Vector2.zero, new Vector2(0.5f, 0), new Vector2(13, 92), new Vector2(-46, 112));
+        }
+
+        void ChangeTeam()
+        {
+            var m = Match.I;
+            report.SetActive(false); // still there, so the match stays at half-time
+            menu.started = m.home.players.ConvertAll(p => p.stats);
+            menu.resume = () =>
+            {
+                menu.resume = null;
+                menu.gameObject.SetActive(false);
+                Destroy(report);
+                report = null;
+                m.ApplySquad(Career.I.squad, Career.I.Shape);
+                m.SecondHalf();
+            };
+            menu.Show("squad");
         }
 
         static void StatRow(Component card, float y, string label, int a, int b, string unit)
@@ -315,6 +347,31 @@ namespace Pitchside
             right.enabled = share < 0.98f;
         }
 
+        // CI: after some open play, a cup tie that ends level must go through a full shootout.
+        IEnumerator Smoke()
+        {
+            yield return new WaitForSecondsRealtime(8);
+            GoMenu("cup");
+            StartMatch(2, Kind.Cup, false);
+            Match.I.clock = Match.MatchSeconds / 2;
+            while (!report) yield return null;
+            ChangeTeam();
+            Career.I.Swap(1, 12);
+            var sub = Career.I.squad[1];
+            menu.resume();
+            if (Match.I.home.players[1].stats != sub || Match.I.home.players[1].number != 12) throw new Exception("substitution not applied");
+            Match.I.clock = Match.MatchSeconds;
+            Time.timeScale = 4;
+            while (!Match.I.over)
+            {
+                if (Match.I.shootout && Match.I.penalty) Match.I.ShootReleased(0.8f);
+                yield return null;
+            }
+            Time.timeScale = 1;
+            if (!Career.ShootoutDecided(Match.I.pens[0], Match.I.pens[1], Match.I.kicks[0], Match.I.kicks[1])) throw new Exception("shootout ended early");
+            Debug.Log($"PITCHSIDE CUP OK {Match.I.pens[0]}-{Match.I.pens[1]} after {Match.I.kicks[0]}+{Match.I.kicks[1]} kicks");
+        }
+
         // Testing only (-shots): walks through every screen and saves pictures of them.
         IEnumerator Shots()
         {
@@ -327,6 +384,7 @@ namespace Pitchside
                 yield return null;
                 yield return null;
             }
+            Application.runInBackground = true;
             Career.Delete();
             GoMenu("matchday");
             yield return Snap("1-club");
@@ -341,7 +399,7 @@ namespace Pitchside
             OpenSettings();
             yield return Snap("4-settings");
             CloseSettings();
-            StartMatch(1, true, false);
+            StartMatch(1, Kind.League, false);
             yield return new WaitForSeconds(4);
             yield return Snap("5-match");
             OpenSettings();
@@ -350,9 +408,11 @@ namespace Pitchside
             Match.I.clock = Match.MatchSeconds / 2;
             yield return new WaitForSeconds(1);
             yield return Snap("7-half");
-            Destroy(report);
-            report = null;
-            Match.I.SecondHalf();
+            ChangeTeam();
+            foreach (var n in new[] { Career.I.squad[1].name, Career.I.squad[12].name })
+                foreach (var t in menu.GetComponentsInChildren<Tap>()) if (t.name == n) { t.act(); break; }
+            yield return Snap("7-change-team");
+            menu.resume();
             yield return new WaitForSeconds(4);
             yield return Snap("8-second-half");
             Match.I.clock = Match.MatchSeconds;
@@ -360,6 +420,20 @@ namespace Pitchside
             yield return Snap("9-full");
             GoMenu("league");
             yield return Snap("10-after");
+            while (!Career.I.CupDue) Career.I.FinishRound(1, 0);
+            GoMenu("matchday");
+            yield return Snap("11-cup-day");
+            StartMatch(Career.I.CupOpponent, Kind.Cup, false);
+            Match.I.half = 2;
+            Match.I.clock = Match.MatchSeconds;
+            while (!Match.I.penalty) yield return null;
+            yield return new WaitForSeconds(1);
+            yield return Snap("12-shootout");
+            Match.I.pens[0] = 5; Match.I.pens[1] = 4; Match.I.kicks[0] = Match.I.kicks[1] = 5;
+            Match.I.shootout = Match.I.over = true;
+            yield return Snap("13-cup-full");
+            GoMenu("cup");
+            yield return Snap("14-cup");
             Debug.Log("PITCHSIDE SHOTS OK");
             Application.Quit(0);
         }

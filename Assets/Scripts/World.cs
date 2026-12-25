@@ -461,7 +461,7 @@ namespace Pitchside
                 if (error == null && (type == LogType.Exception || type == LogType.Error || type == LogType.Assert))
                     error = msg + "\n" + stack;
             };
-            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-smoketest") >= 0) quitAt = 15f;
+            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-smoketest") >= 0) quitAt = 60f;
             StartCoroutine(EndOfFrames());
         }
 

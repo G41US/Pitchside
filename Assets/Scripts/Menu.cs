@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
@@ -6,16 +7,21 @@ using static Pitchside.Ui;
 
 namespace Pitchside
 {
+    public enum Kind { Friendly, League, Cup }
+
     // Everything outside a match. Screens are rebuilt from the career whenever something changes.
     public class Menu : MonoBehaviour
     {
-        public Action<int, bool> play; // opponent, league match?
+        public Action<int, Kind> play; // opponent, competition
+        public Action resume;          // set at half-time: only the team sheet shows, and this starts the second half
+        public List<Footballer> started;
+        const int MaxSubs = 5;
         public Action openSettings;
 
         static readonly (string id, string label, Color tile)[] Tabs =
         {
             ("matchday", "Matchday", Green), ("squad", "Squad", Blue),
-            ("market", "Transfers", new Color(1f, 0.58f, 0f)), ("league", "League", new Color(0.69f, 0.32f, 0.87f)),
+            ("market", "Transfers", new Color(1f, 0.58f, 0f)), ("league", "League", new Color(0.69f, 0.32f, 0.87f)), ("cup", "Cup", new Color(0.85f, 0.62f, 0.05f)),
         };
 
         RectTransform root, page;
@@ -45,7 +51,7 @@ namespace Pitchside
             page = Node("Page", root);
             Stretch(page);
             if (Career.I == null) { ChooseClub(); return; }
-            Rail();
+            if (resume != null) HalfTimeRail(); else Rail();
             var content = Column(Node("Content", page), 0, 1, 296, 0, 0, 0);
             Header(content);
             var body = Column(Node("Body", content), 0, 1, 0, 0, 116, 0);
@@ -54,6 +60,7 @@ namespace Pitchside
                 case "squad": Squad(body); break;
                 case "market": Market(body); break;
                 case "league": League(body); break;
+                case "cup": Cup(body); break;
                 default: Matchday(body); break;
             }
             if (scroll) scroll.content.anchoredPosition = new Vector2(0, keep);
@@ -78,6 +85,18 @@ namespace Pitchside
             gear.pivot = new Vector2(0.5f, 0);
             gear.offsetMin = new Vector2(14, 14);
             gear.offsetMax = new Vector2(-14, 126);
+        }
+
+        int Subs => Career.I.squad.Take(11).Count(p => !started.Contains(p));
+
+        void HalfTimeRail()
+        {
+            var rail = Img(page, "Rail", rounded, Panel);
+            Place(rail, Vector2.zero, new Vector2(0, 1), new Vector2(132, 0), new Vector2(264, 0));
+            At(Txt(rail, "Half time", 44, Chalk, TextAnchor.MiddleCenter, FontStyle.Bold), 0.5f, 1, 0, -22, 220, 70);
+            At(Txt(rail, $"{Subs} of {MaxSubs}", 60, Chalk, TextAnchor.MiddleCenter, FontStyle.Bold), 0.5f, 1, 0, -150, 220, 70);
+            At(Txt(rail, "substitutions", 28, Muted, TextAnchor.MiddleCenter, FontStyle.Normal), 0.5f, 1, 0, -216, 220, 40);
+            At(Button(rail, "Play on", Accent, () => resume(), 40), 0.5f, 0, 0, 14, 236, 112);
         }
 
         RectTransform NavItem(Component rail, string icon, string label, Color tile, float y, bool on, Action act)
@@ -131,15 +150,18 @@ namespace Pitchside
         void Matchday(Component body)
         {
             var c = Career.I;
-            var (h, a) = c.MyFixture;
+            bool cupDay = c.CupDue;
+            var (h, a) = cupDay ? c.MyCupTie : c.MyFixture;
             var hero = Card(body, 0, 0.62f, 0, 12, 0, 212);
-            At(Txt(hero, $"Season {c.season}  ·  Round {c.round + 1} of {c.Rounds}", 34, Muted, TextAnchor.MiddleCenter, FontStyle.Normal), 0.5f, 1, 0, -24, 800, 44);
+            At(Txt(hero, cupDay ? $"{Career.CupName}  ·  {Career.CupStages[c.cupStage]}" : $"Season {c.season}  ·  Round {c.round + 1} of {c.Rounds}", 34, Muted, TextAnchor.MiddleCenter, FontStyle.Normal), 0.5f, 1, 0, -24, 800, 44);
+            if (cupDay)
+                At(Txt(hero, "Level after 90 minutes goes to penalties", 30, Accent, TextAnchor.MiddleCenter, FontStyle.Normal), 0.5f, 1, 0, -68, 800, 40);
             if (c.round == 0 && c.lastPrize > 0)
                 At(Txt(hero, $"You finished {Ordinal(c.lastPlace)} last season and won {Num(c.lastPrize)} coins", 30, Accent, TextAnchor.MiddleCenter, FontStyle.Normal), 0.5f, 1, 0, -68, 800, 40);
             Side(hero, h, 0.25f);
             Side(hero, a, 0.75f);
             At(Txt(hero, "v", 64, Muted, TextAnchor.MiddleCenter, FontStyle.Bold), 0.5f, 0.5f, 0, 74, 100, 80);
-            var go = Button(hero, "Play match", Accent, () => play(c.Opponent, true), 46);
+            var go = Button(hero, cupDay ? "Play cup tie" : "Play match", Accent, () => { if (cupDay) play(c.CupOpponent, Kind.Cup); else play(c.Opponent, Kind.League); }, 46);
             Place((RectTransform)go.transform, Vector2.zero, new Vector2(1, 0), new Vector2(0, 80), new Vector2(-56, 104));
 
             var fr = Img(body, "Friendly", rounded, Panel);
@@ -155,7 +177,7 @@ namespace Pitchside
             At(Crest(fr, opp, 84), 0, 0, 132, 22, 84, 84);
             At(Txt(fr, opp.name, 38, Chalk, TextAnchor.MiddleLeft, FontStyle.Bold), 0, 0, 234, 22, 300, 84);
             At(RoundIcon(fr, "next", () => { Step(1); }), 0, 0, 520, 18, 92, 92);
-            At(Button(fr, "Play", Chalk, () => play(friendly, false), 38), 1, 0, -24, 18, 190, 92);
+            At(Button(fr, "Play", Chalk, () => play(friendly, Kind.Friendly), 38), 1, 0, -24, 18, 190, 92);
 
             var side = Card(body, 0.62f, 1, 12, 0, 0, 0);
             At(Txt(side, "League", 40, Chalk, TextAnchor.MiddleLeft, FontStyle.Bold), 0, 1, 28, -20, 300, 52);
@@ -292,7 +314,11 @@ namespace Pitchside
             if (picked < 0) picked = i;
             else if (picked == i) picked = -1;
             else if (picked >= 11 && i >= 11) picked = i; // browsing the bench
-            else if (Career.I.Swap(picked, i)) picked = -1;
+            else if (Career.I.Swap(picked, i))
+            {
+                if (resume != null && Subs > MaxSubs) { Career.I.Swap(picked, i); hint = "Five substitutions at most"; }
+                else picked = -1;
+            }
             else { hint = "Only a keeper can play in goal"; picked = i; }
             Show();
         }
@@ -324,6 +350,7 @@ namespace Pitchside
                 At(Txt(cell, stats[i].Item2.ToString(), 44, Chalk, TextAnchor.MiddleCenter, FontStyle.Bold), 0.5f, 1, 0, 0, 120, 50);
                 At(Txt(cell, stats[i].Item1, 24, Muted, TextAnchor.MiddleCenter, FontStyle.Normal), 0.5f, 0, 0, 0, 140, 34);
             }
+            if (resume != null) return; // no training or sales during a match
             bool canSell = picked >= 11, max = p.Rating >= Career.Ceiling;
             bool canTrain = !max && c.coins >= p.TrainPrice;
             var train = Button(card, max ? "Fully trained" : $"Train  {Num(p.TrainPrice)}", canTrain ? Accent : PanelUp, () => { if (c.Train(p)) Show(); }, 32);
@@ -397,6 +424,49 @@ namespace Pitchside
             At(Txt(side, "Last round", 38, Chalk, TextAnchor.MiddleLeft, FontStyle.Bold), 0, 1, 28, -y, 300, 50);
             y += 58;
             foreach (var r in c.lastResults) { Fixture(side, y, r.home, r.away, $"{r.hs} - {r.@as}"); y += 84; }
+        }
+
+        // ---------- Cup ----------
+
+        void Cup(Component body)
+        {
+            var c = Career.I;
+            int first = 0;
+            for (int s = 0; s < 3; s++)
+            {
+                int n = 4 >> s;
+                var col = Column(Node("Stage", body), s / 3f, (s + 1) / 3f, s == 0 ? 0 : 10, s == 2 ? 0 : 10, 0, 0);
+                At(Txt(col, s == 2 ? "Final" : Career.CupStages[s] + "s", 36, Chalk, TextAnchor.MiddleLeft, FontStyle.Bold), 0, 1, 8, 0, 300, 44);
+                At(Txt(col, $"After round {Career.CupAfter[s]}", 26, Muted, TextAnchor.MiddleRight, FontStyle.Normal), 1, 1, -8, 0, 240, 44);
+                var area = Column(Node("Ties", col), 0, 1, 0, 0, 52, 0);
+                for (int k = 0; k < n; k++)
+                {
+                    var card = Img(area, "Tie", rounded, Panel);
+                    var r = card.rectTransform;
+                    r.anchorMin = new Vector2(0, 1 - (k + 0.5f) / n);
+                    r.anchorMax = new Vector2(1, 1 - (k + 0.5f) / n);
+                    r.sizeDelta = new Vector2(0, 180);
+                    var t = first + k < c.cupTies.Count ? c.cupTies[first + k] : null;
+                    bool drawn = t == null && s == c.cupStage;
+                    CupSide(card, 0, t?.home ?? (drawn ? c.cup[k * 2] : -1), t, true);
+                    CupSide(card, 1, t?.away ?? (drawn ? c.cup[k * 2 + 1] : -1), t, false);
+                }
+                first += n;
+            }
+        }
+
+        static void CupSide(Component card, int line, int club, Result t, bool home)
+        {
+            var row = Strip(Img(card, "Side", rounded, club == Career.I.club ? PanelUp : Color.clear), 10 + line * 82, 78, 10);
+            row.raycastTarget = false;
+            if (club < 0) { At(Txt(row, "To be decided", 32, Muted, TextAnchor.MiddleLeft, FontStyle.Normal), 0, 0.5f, 20, 0, 300, 50); return; }
+            var ink = t != null && t.Winner != club ? Muted : Chalk;
+            At(Crest(row, Match.Clubs[club], 56), 0, 0.5f, 16, 0, 56, 56);
+            At(Txt(row, Match.Clubs[club].name, 34, ink, TextAnchor.MiddleLeft, FontStyle.Bold), 0, 0.5f, 88, 0, 270, 50);
+            if (t == null) return;
+            string goals = (home ? t.hs : t.@as).ToString();
+            At(Txt(row, goals, 42, ink, TextAnchor.MiddleRight, FontStyle.Bold), 1, 0.5f, -20, 0, 50, 50);
+            if (t.hp + t.ap > 0) At(Txt(row, $"({(home ? t.hp : t.ap)})", 28, Muted, TextAnchor.MiddleRight, FontStyle.Normal), 1, 0.5f, -58, 0, 60, 50);
         }
 
         static void Fixture(Component card, float y, int h, int a, string mid)

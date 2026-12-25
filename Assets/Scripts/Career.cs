@@ -37,7 +37,11 @@ namespace Pitchside
     }
 
     [Serializable]
-    public class Result { public int home, away, hs, @as; }
+    public class Result
+    {
+        public int home, away, hs, @as, hp, ap; // hp, ap: penalties, cup ties only
+        public int Winner => hs + hp * 0.01f > @as + ap * 0.01f ? home : away;
+    }
 
     public class Formation
     {
@@ -84,6 +88,14 @@ namespace Pitchside
         public List<Standing> table = new List<Standing>();
         public List<Result> lastResults = new List<Result>();
 
+        // Knockout cup: clubs still in, in bracket order (0 v 1, 2 v 3...), and every tie played this season.
+        public const string CupName = "Harmattan Cup";
+        public static readonly string[] CupStages = { "Quarter-final", "Semi-final", "Final" };
+        public static readonly int[] CupAfter = { 4, 8, 12 }, CupBonus = { 300, 600, 2000 }; // league rounds played first; coins for winning
+        public List<int> cup = new List<int>();
+        public List<Result> cupTies = new List<Result>();
+        public int cupStage;
+
         static string Path => System.IO.Path.Combine(Application.persistentDataPath, "career.json");
         static int N => Match.Clubs.Length;
         public int Rounds => (N - 1) * 2;
@@ -97,7 +109,11 @@ namespace Pitchside
             {
                 if (!File.Exists(Path)) return;
                 var c = JsonUtility.FromJson<Career>(File.ReadAllText(Path));
-                if (c != null && c.squad.Count >= 11 && c.table.Count == N) I = c;
+                if (c != null && c.squad.Count >= 11 && c.table.Count == N)
+                {
+                    if (c.cup.Count == 0) c.DrawCup(); // saved before the cup existed
+                    I = c;
+                }
             }
             catch (Exception e) { Debug.LogWarning("Career save unreadable: " + e.Message); }
         }
@@ -174,6 +190,7 @@ namespace Pitchside
             table = Enumerable.Range(0, N).Select(i => new Standing { club = i }).ToList();
             lastResults.Clear();
             round = 0;
+            DrawCup();
         }
 
         // ---------- Squad ----------
@@ -291,6 +308,12 @@ namespace Pitchside
             return Mathf.Min(k, 8);
         }
 
+        (int, int) Simulate(System.Random r, int h, int a)
+        {
+            float gap = (Strength(SquadOf(h, season), Formations[0]) - Strength(SquadOf(a, season), Formations[0])) * 0.06f;
+            return (Goals(r, Mathf.Clamp(1.5f + gap, 0.3f, 4f)), Goals(r, Mathf.Clamp(1.2f - gap, 0.3f, 4f)));
+        }
+
         void Record(int h, int a, int hs, int aws)
         {
             lastResults.Add(new Result { home = h, away = a, hs = hs, @as = aws });
@@ -320,14 +343,15 @@ namespace Pitchside
                 else if (a == club) Record(h, a, theirs, mine);
                 else
                 {
-                    float gap = (Strength(SquadOf(h, season), Formations[0]) - Strength(SquadOf(a, season), Formations[0])) * 0.06f;
-                    Record(h, a, Goals(r, Mathf.Clamp(1.5f + gap, 0.3f, 4f)), Goals(r, Mathf.Clamp(1.2f - gap, 0.3f, 4f)));
+                    var (hs, aws) = Simulate(r, h, a);
+                    Record(h, a, hs, aws);
                 }
             }
             int earned = Reward(mine, theirs, true);
             coins += earned;
             round++;
             lastPrize = 0;
+            while (!InCup && StageDue) PlayCupStage(r, 0, 0, 0, 0); // knocked out: the cup goes on without them
             if (round >= Rounds)
             {
                 lastPlace = Place;
@@ -340,6 +364,59 @@ namespace Pitchside
             Save();
             return earned;
         }
+
+        // ---------- Cup ----------
+
+        void DrawCup()
+        {
+            var r = new System.Random();
+            cup = Enumerable.Range(0, N).OrderBy(_ => r.Next()).ToList();
+            cupTies.Clear();
+            cupStage = 0;
+        }
+
+        public bool InCup => cup.Contains(club);
+        bool StageDue => cupStage < CupStages.Length && round >= CupAfter[cupStage];
+        public bool CupDue => InCup && StageDue;
+        public (int home, int away) MyCupTie { get { int i = cup.IndexOf(club) / 2 * 2; return (cup[i], cup[i + 1]); } }
+        public int CupOpponent => MyCupTie.home == club ? MyCupTie.away : MyCupTie.home;
+
+        void PlayCupStage(System.Random r, int mine, int theirs, int myPens, int theirPens)
+        {
+            var next = new List<int>();
+            for (int i = 0; i < cup.Count; i += 2)
+            {
+                int h = cup[i], a = cup[i + 1];
+                Result t;
+                if (h == club) t = new Result { home = h, away = a, hs = mine, @as = theirs, hp = myPens, ap = theirPens };
+                else if (a == club) t = new Result { home = h, away = a, hs = theirs, @as = mine, hp = theirPens, ap = myPens };
+                else
+                {
+                    var (hs, aws) = Simulate(r, h, a);
+                    t = new Result { home = h, away = a, hs = hs, @as = aws };
+                    if (hs == aws) { bool homeWins = r.Next(2) == 0; int lost = r.Next(2, 5); t.hp = homeWins ? lost + 1 : lost; t.ap = homeWins ? lost : lost + 1; }
+                }
+                cupTies.Add(t);
+                next.Add(t.Winner);
+            }
+            cup = next;
+            cupStage++;
+        }
+
+        // Banks the user's cup tie and plays the others. Returns the coins earned.
+        public int FinishCup(int mine, int theirs, int myPens, int theirPens)
+        {
+            int stage = cupStage;
+            PlayCupStage(new System.Random(), mine, theirs, myPens, theirPens);
+            int earned = Reward(mine, theirs, true) + (InCup ? CupBonus[stage] : 0);
+            coins += earned;
+            Save();
+            return earned;
+        }
+
+        // Best of five, then sudden death once both have taken the same number.
+        public static bool ShootoutDecided(int a, int b, int kicksA, int kicksB) =>
+            a > b + Mathf.Max(5, kicksA) - kicksB || b > a + Mathf.Max(5, kicksB) - kicksA;
 
         // ---------- Self-check (runs in the CI smoke test) ----------
 
@@ -373,6 +450,18 @@ namespace Pitchside
             Must(I.round == 13 && I.squad.Count == 17, "save and load");
             I.FinishRound(1, 0);
             Must(I.season == 2 && I.round == 0 && I.lastPrize == 4000, "season end");
+            Must(!I.CupDue && I.cup.Count == N && I.cupTies.Count == 0, "new cup each season");
+            for (int r = 0; r < 4; r++) I.FinishRound(0, 0);
+            Must(I.CupDue && I.CupOpponent != I.club, "cup tie due");
+            int before = I.coins;
+            Must(I.FinishCup(1, 1, 5, 4) == 590 && I.coins == before + 590 && I.InCup && !I.CupDue, "win on penalties");
+            for (int r = 0; r < 4; r++) I.FinishRound(0, 0);
+            I.FinishCup(0, 1, 0, 0);
+            Must(!I.InCup && I.cup.Count == 2 && !I.CupDue, "cup defeat");
+            for (int r = 0; r < 4; r++) I.FinishRound(0, 0);
+            Load();
+            Must(I.cupStage == 3 && I.cup.Count == 1 && I.cupTies.Count == 7, "cup finishes without us");
+            Must(!ShootoutDecided(3, 0, 3, 2) && ShootoutDecided(3, 0, 3, 3) && !ShootoutDecided(5, 4, 6, 5) && ShootoutDecided(5, 4, 6, 6) && !ShootoutDecided(4, 4, 5, 5), "shootout rules");
             Delete();
             if (keep != null) { File.WriteAllText(Path, keep); Load(); }
             Debug.Log("PITCHSIDE CAREER OK");
