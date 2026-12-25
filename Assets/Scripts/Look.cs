@@ -12,8 +12,8 @@ namespace Pitchside
 
         static readonly Color[] Skins =
         {
-            new Color(0.27f, 0.17f, 0.12f), new Color(0.36f, 0.22f, 0.15f), new Color(0.45f, 0.29f, 0.2f), new Color(0.52f, 0.35f, 0.24f),
-            new Color(0.8f, 0.6f, 0.47f), new Color(0.9f, 0.7f, 0.58f)
+            new Color(0.4f, 0.26f, 0.19f), new Color(0.48f, 0.32f, 0.23f), new Color(0.56f, 0.38f, 0.28f), new Color(0.64f, 0.45f, 0.33f),
+            new Color(0.86f, 0.67f, 0.54f), new Color(0.94f, 0.76f, 0.64f)
         };
         static readonly string[] Styles = { "Hair_Buzz", "Hair_Short", "Hair_Afro", "Hair_Swept", "Hair_Mohawk", "" };
         static readonly Dictionary<string, Color32[]> bases = new Dictionary<string, Color32[]>();

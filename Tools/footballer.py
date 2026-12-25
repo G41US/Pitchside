@@ -134,7 +134,7 @@ sleeve = abs(J('LeftArm')[0]) + 0.62 * abs(J('LeftForeArm')[0] - J('LeftArm')[0]
 tights = groups['helper-tights']
 tv = used(['helper-tights'])
 crotch = Y[tv][(abs(X[tv]) < 0.012) & (Y[tv] > knee)].min()
-hem, waist, legline = crotch + 0.045, crotch + 0.15, knee + 0.075
+hem, waist, legline = crotch + 0.085, crotch + 0.15, knee + 0.065
 sock = knee - 0.075
 print('knee %.2f ankle %.2f hip %.2f crotch %.2f sleeve %.2f' % (knee, ankle, hip, crotch, sleeve))
 
@@ -267,8 +267,8 @@ def drape(p, flat):
     """Below the chest the shirt hangs straight down instead of following the body."""
     k = smooth(chest_y + 0.02, chest_y - 0.14, p[:, 1]) * (abs(p[:, 0]) < 0.3)
     f = np.clip((chest_y - p[:, 1]) / (chest_y - hem), 0, 1)
-    a = (1 - f) * (abs(X[mid]).max() + 0.006) + f * (abs(X[low]).max() + 0.034)
-    zf = (1 - f) * (Z[mid].max() + 0.008) + f * (Z[low].max() + 0.026)
+    a = (1 - f) * (abs(X[mid]).max() + 0.006) + f * (abs(X[low]).max() + 0.024)
+    zf = (1 - f) * (Z[mid].max() + 0.008) + f * (Z[low].max() + 0.03)
     zb = (1 - f) * (Z[mid].min() - 0.01) + f * (Z[low].min() - 0.022)
     cz, bz = (zf + zb) / 2, (zf - zb) / 2
     t = np.arctan2((flat[:, 2] - cz) / bz, flat[:, 0] / a)
@@ -294,7 +294,7 @@ def shirt_tail(faces, p, w):
     for k in range(1, 8):
         f = k / 7
         q = p[top].copy(); q[:, 1] += (hem - y0) * f; q = drape(q, guide)
-        side = smooth(-0.07, 0.07, q[:, 0]); share = 0.42 * f
+        side = smooth(-0.1, 0.1, q[:, 0]); share = 0.78 * f
         ww = np.zeros((len(top), w.shape[1])); ww[:, bones.index(P + 'Hips')] = 1 - share
         ww[:, thigh[0]] = share * side; ww[:, thigh[1]] = share * (1 - side)
         ww = w[top] * (1 - min(1, f * 1.6)) + ww * min(1, f * 1.6)
@@ -306,12 +306,12 @@ def shirt_tail(faces, p, w):
     return faces, p, w
 shirt = cloth([lambda q, w: q[:, 1] - belt, lambda q, w: sleeve - abs(q[:, 0]), lambda q, w: collar_y(q) - q[:, 1]], 30, shirt_offset, 0.012,
               lambda q: np.array([-np.sign(q[0]) * 0.02, 0, 0]) if abs(q[0]) > sleeve - 0.06 else np.array([0, 0.03 if q[1] < belt else -0.006, 0]), drape, shirt_tail, lambda q: q[:, 1] > collar_y(q) - 0.035, groups['body'])
-def shorts_offset(p): return 0.004 + 0.032 * smooth(hem - 0.01, legline, p[:, 1])
+def shorts_offset(p): return 0.001 + 0.034 * smooth(hem - 0.02, legline, p[:, 1])
 def split_legs(p, _):
     low = p[:, 1] < crotch - 0.01
     p[low, 0] = np.where(p[low, 0] >= 0, np.maximum(p[low, 0], 0.006), np.minimum(p[low, 0], -0.006))
     return p
-shorts = cloth([legs, lambda q, w: q[:, 1] - legline, lambda q, w: hem + 0.06 - q[:, 1]], 5, shorts_offset, 0.014, lambda q: np.array([0, 0.04 if q[1] < crotch else -0.02, 0]), split_legs)
+shorts = cloth([legs, lambda q, w: q[:, 1] - legline, lambda q, w: hem + 0.05 - q[:, 1]], 5, shorts_offset, 0.014, lambda q: np.array([0, 0.04 if q[1] < crotch else -0.02, 0]), split_legs)
 foot = ankle + 0.005
 socks = cloth([legs, lambda q, w: q[:, 1] - foot + 0.05, lambda q, w: sock - q[:, 1]], 2, lambda p: 0.004 + 0.003 * smooth(sock - 0.05, sock - 0.03, p[:, 1]), 0.009, lambda q: np.array([0, -0.02 if q[1] > ankle + .1 else 0.0, 0]))
 def boot_shape(p, _):

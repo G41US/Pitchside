@@ -311,7 +311,8 @@ namespace Pitchside
         void LateUpdate()
         {
             if (!marker) return;
-            marker.gameObject.SetActive(!penalty && !shootout); // the close penalty camera would fill with it
+            marker.gameObject.SetActive(controlled && !penalty && !shootout); // the close penalty camera would fill with it
+            ring.gameObject.SetActive(controlled);
             if (controlled)
             {
                 marker.position = controlled.transform.position + Vector3.up * (2.2f + Mathf.Sin(Time.time * 5f) * 0.06f);

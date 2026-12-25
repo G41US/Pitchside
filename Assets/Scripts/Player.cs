@@ -59,6 +59,14 @@ namespace Pitchside
                 p.anim = body.GetComponent<Animator>();
                 if (keeper && keeperAnim) p.anim.runtimeAnimatorController = keeperAnim;
                 p.body = body;
+                if (p.anim.isHuman)
+                {
+                    // Read before the first animation frame, while he still stands in his rest pose facing forward.
+                    p.head = p.anim.GetBoneTransform(HumanBodyBones.Head);
+                    p.upperL = p.anim.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+                    p.upperR = p.anim.GetBoneTransform(HumanBodyBones.RightUpperArm);
+                    p.headForward = Quaternion.Inverse(p.head.rotation) * root.transform.forward;
+                }
                 root.transform.localScale = Vector3.one * Random.Range(0.97f, 1.04f);
                 return p;
             }
@@ -101,6 +109,29 @@ namespace Pitchside
             if (boot)
                 World.Box("Boot", new Vector3(0, -length + 0.04f, 0.05f), new Vector3(width, 0.08f, 0.26f), boot, pivot);
             return pivot;
+        }
+
+        Transform head, upperL, upperR;
+        Vector3 headForward;
+        float ease;
+
+        // On top of the clips: eyes follow the ball, and arms hang closer when standing.
+        void LateUpdate()
+        {
+            if (!head || !anim) return;
+            bool free = anim.GetCurrentAnimatorStateInfo(0).IsName("Locomotion") && !anim.IsInTransition(0);
+            ease = Mathf.MoveTowards(ease, free ? 1 : 0, Time.deltaTime * 5f);
+            if (ease <= 0) return;
+            float still = ease * Mathf.InverseLerp(2.5f, 0.3f, velocity.magnitude);
+            var fwd = transform.forward;
+            upperL.rotation = Quaternion.AngleAxis(13f * still, fwd) * upperL.rotation;
+            upperR.rotation = Quaternion.AngleAxis(-13f * still, fwd) * upperR.rotation;
+            var m = Match.I;
+            var want = m && m.live && !HasBall ? m.ball.transform.position + Vector3.up * 0.8f - head.position : fwd * 8f;
+            want = Vector3.RotateTowards(fwd, want.normalized, 1.1f, 0);
+            want.y = Mathf.Clamp(want.y, -0.25f, 0.2f);
+            var now = head.rotation * headForward;
+            head.rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(now, want), 0.85f * ease) * head.rotation;
         }
 
         // Momentum: quick on the spot, wide turns at a sprint.

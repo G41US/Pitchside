@@ -443,13 +443,14 @@ namespace Pitchside
             Look(new Vector3(-3.5f, 1.65f, -2f), new Vector3(0.4f, 0.05f, -4f), 24); yield return Snap("p2-faces-home");
             Look(new Vector3(3.5f, 1.65f, -2f), new Vector3(-0.4f, 0.05f, -4f), 24); yield return Snap("p3-faces-away");
             Look(new Vector3(-3.5f, 1.1f, -2f), new Vector3(0.6f, 0.3f, 5f), 30); yield return Snap("p4-backs");
-            for (int club = 0; club < 8; club += 2)
+            for (int club = 0; club < 8; club += 6)
             {
                 m.Setup(club, Career.SquadOf(club, 1), Career.Formations[0], club + 1, Career.SquadOf(club + 1, 1), Career.Formations[0]);
                 for (int i = 0; i < 6; i++) yield return null;
                 Look(new Vector3(0, 1f, -2f), new Vector3(0, 0.3f, -7f), 26); yield return Snap("k" + club);
             }
             // Each action, a few frames in.
+            m.enabled = false; // it would tell everyone to stand still
             var p = m.home.players[9];
             var k = m.away.players[0];
             foreach (var x in m.home.players) if (x != p) x.Teleport(new Vector3(-40, 0, 20), Vector3.right);
@@ -457,6 +458,7 @@ namespace Pitchside
             m.referee.Teleport(new Vector3(-30, 0, 0), Vector3.right);
             foreach (var (clip, frames) in new[] { ("run", 30), ("sprint", 45), ("pass", 4), ("shoot", 5), ("tackle", 9), ("celebrate", 40) })
             {
+                k.Teleport(new Vector3(51, 0, 0), Vector3.left);
                 p.Teleport(new Vector3(0, 0, 0), Vector3.right);
                 for (int i = 0; i < 25; i++) yield return null;
                 bool running = clip == "run" || clip == "sprint";
@@ -477,6 +479,7 @@ namespace Pitchside
             // Open play from the match camera.
             cam.fieldOfView = 28;
             cam.GetComponent<BroadcastCam>().enabled = true;
+            m.enabled = true;
             m.StartPlay();
             for (int s = 0; s < 4; s++) { for (int i = 0; i < 140; i++) yield return null; yield return Snap("m" + s); }
             Debug.Log("PITCHSIDE PEOPLE OK");
