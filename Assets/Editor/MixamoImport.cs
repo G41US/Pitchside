@@ -17,6 +17,18 @@ namespace Pitchside.EditorTools
             mi.materialImportMode = ModelImporterMaterialImportMode.ImportStandard;
         }
 
+        void OnPreprocessTexture()
+        {
+            if (!assetPath.StartsWith("Assets/Resources/People/")) return;
+            var ti = (TextureImporter)assetImporter;
+            if (!assetPath.EndsWith("Digits.png")) { ti.maxTextureSize = 1024; ti.wrapMode = TextureWrapMode.Clamp; return; }
+            ti.isReadable = true; // stamped onto shirts at run time
+            ti.npotScale = TextureImporterNPOTScale.None;
+            ti.mipmapEnabled = false;
+            ti.sRGBTexture = true;
+            ti.textureCompression = TextureImporterCompression.Uncompressed;
+        }
+
         void OnPreprocessAnimation()
         {
             if (!assetPath.StartsWith("Assets/Mixamo/")) return;
@@ -32,7 +44,7 @@ namespace Pitchside.EditorTools
                 // Keep the body where the game puts it; movement comes from code.
                 c.lockRootRotation = true;
                 c.lockRootHeightY = true;
-                c.lockRootPositionXZ = true;
+                c.lockRootPositionXZ = false; // travel goes to root motion, which the game ignores; baked in, bodies slide off and snap back
                 c.keepOriginalOrientation = true;
                 c.keepOriginalPositionY = true;
                 c.keepOriginalPositionXZ = true;

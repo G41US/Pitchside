@@ -13,6 +13,7 @@ namespace Pitchside
         const string Repo = "G41US/Pitchside";
         static readonly Color Card = new Color(0.11f, 0.11f, 0.12f, 0.98f), Row = new Color(0.17f, 0.17f, 0.18f);
 
+        Text shootText, passText, throughText;
         Text newLabel, score, clock, bannerText, status, updateLabel, versionText, feed, tagText;
         RectTransform map, tag, canvasRect;
         Image[] dots;
@@ -59,6 +60,8 @@ namespace Pitchside
             BuildSettings(transform);
             var args = System.Environment.GetCommandLineArgs();
             if (System.Array.IndexOf(args, "-shots") >= 0) StartCoroutine(Shots());
+            else if (System.Array.IndexOf(args, "-people") >= 0) StartCoroutine(People());
+            else if (System.Array.IndexOf(args, "-sim") >= 0) StartCoroutine(Sim());
             else if (System.Array.IndexOf(args, "-smoketest") >= 0)
             {
                 Career.Begin(0);
@@ -174,13 +177,19 @@ namespace Pitchside
 
             // Action buttons, bottom-right.
             shootBtn = Pad(pad, "SHOOT", Accent, new Vector2(-40, 40), 200, 38);
-            shootBtn.down = () => charge = 0.0001f;
-            shootBtn.up = () => { Match.I.ShootReleased(charge); charge = 0; };
-            Pad(pad, "PASS", Blue, new Vector2(-270, 30), 160, 32).down = () => Match.I.PassPressed();
+            shootBtn.down = () => { if (Match.I.Attacking) charge = 0.0001f; else Match.I.ShootReleased(1); };
+            shootBtn.up = () => { if (charge > 0) Match.I.ShootReleased(charge); charge = 0; };
+            var pass = Pad(pad, "PASS", Blue, new Vector2(-270, 30), 160, 32);
+            pass.down = () => { if (Match.I.Attacking) Match.I.PassPressed(); else Match.I.pressHeld = true; };
+            pass.up = () => Match.I.pressHeld = false;
             var sprint = Pad(pad, "SPRINT", Green, new Vector2(-60, 270), 150, 28);
             sprint.down = () => Match.I.sprintHeld = true;
             sprint.up = () => Match.I.sprintHeld = false;
-            Pad(pad, "SWITCH", Gray, new Vector2(-250, 230), 120, 24).down = () => Match.I.SwitchPressed();
+            var through = Pad(pad, "THROUGH", Gray, new Vector2(-250, 215), 146, 24);
+            through.down = () => Match.I.ThroughPressed();
+            shootText = shootBtn.GetComponentInChildren<Text>();
+            passText = pass.GetComponentInChildren<Text>();
+            throughText = through.GetComponentInChildren<Text>();
 
             var powerBack = Img(pad, "Power", rounded, new Color(0, 0, 0, 0.5f));
             Place(powerBack, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-60, 255), new Vector2(160, 16));
@@ -266,6 +275,11 @@ namespace Pitchside
             power.rectTransform.anchorMax = new Vector2(charge, 1);
 
             m.stick = stick.value;
+            // The same three buttons attack and defend.
+            bool att = m.Attacking || !m.ball.owner;
+            shootText.text = att ? "SHOOT" : "TACKLE";
+            passText.text = att ? "PASS" : "PRESS";
+            throughText.text = att ? "THROUGH" : "SWITCH";
             if ((m.over || m.interval) && !report) BuildReport();
         }
 
@@ -370,6 +384,103 @@ namespace Pitchside
             Time.timeScale = 1;
             if (!Career.ShootoutDecided(Match.I.pens[0], Match.I.pens[1], Match.I.kicks[0], Match.I.kicks[1])) throw new Exception("shootout ended early");
             Debug.Log($"PITCHSIDE CUP OK {Match.I.pens[0]}-{Match.I.pens[1]} after {Match.I.kicks[0]}+{Match.I.kicks[1]} kicks");
+        }
+
+        // Testing only (-sim): both sides play themselves at full speed, and the football is counted.
+        IEnumerator Sim()
+        {
+            Time.captureDeltaTime = 1 / 50f;
+            Application.targetFrameRate = -1;
+            QualitySettings.vSyncCount = 0;
+            Career.Begin(0);
+            var m = Match.I;
+            m.demo = true;
+            int n = 8, goals = 0, shots = 0, target = 0, passes = 0, good = 0, tackles = 0;
+            for (int g = 0; g < n; g++)
+            {
+                m.Setup(g % 8, Career.SquadOf(g % 8, 1), Career.Formations[g % 3], (g + 3) % 8, Career.SquadOf((g + 3) % 8, 1), Career.Formations[0]);
+                m.StartPlay();
+                while (!m.over)
+                {
+                    if (m.interval) m.SecondHalf();
+                    yield return null;
+                }
+                foreach (var t in new[] { m.home, m.away })
+                {
+                    goals += t.score; shots += t.shots; target += t.onTarget; passes += t.passes; good += t.completed; tackles += t.tackles;
+                }
+                Debug.Log($"PITCHSIDE SIM {m.home.code} {m.home.score}-{m.away.score} {m.away.code} shots {m.home.shots}/{m.away.shots} possession {m.home.possession / (m.home.possession + m.away.possession):P0}");
+            }
+            Debug.Log($"PITCHSIDE SIM per match: goals {goals / (float)n:0.0} shots {shots / (float)n:0.0} on target {target / (float)n:0.0} passes {passes / (float)n:0} completed {good / (float)passes:P0} tackles {tackles / (float)n:0}");
+            Application.Quit(0);
+        }
+
+        // Testing only (-people): close-ups of the players standing and in every action.
+        IEnumerator People()
+        {
+            var dir = System.Environment.GetEnvironmentVariable("SHOTS_DIR") ?? ".";
+            Application.runInBackground = true;
+            Time.captureDeltaTime = 1 / 25f;
+            Career.Begin(0);
+            var m = Match.I;
+            menu.gameObject.SetActive(false);
+            settings.SetActive(false);
+            Director.I.Cut();
+            var cam = Camera.main;
+            cam.GetComponent<BroadcastCam>().enabled = false;
+            Director.I.enabled = false;
+            IEnumerator Snap(string n)
+            {
+                yield return new WaitForEndOfFrame();
+                ScreenCapture.CaptureScreenshot($"{dir}/{n}.png");
+                yield return null;
+            }
+            void Look(Vector3 at, Vector3 from, float fov) { cam.fieldOfView = fov; cam.transform.position = at + from; cam.transform.LookAt(at); }
+            m.demo = true;
+            m.Setup(3, Career.SquadOf(3, 1), Career.Formations[0], 5, Career.SquadOf(5, 1), Career.Formations[0]);
+            for (int i = 0; i < 20; i++) yield return null;
+            Look(new Vector3(0, 1.1f, -2f), new Vector3(0, 0.5f, -9f), 34); yield return Snap("p1-lineup");
+            Look(new Vector3(-3.5f, 1.65f, -2f), new Vector3(0.4f, 0.05f, -4f), 24); yield return Snap("p2-faces-home");
+            Look(new Vector3(3.5f, 1.65f, -2f), new Vector3(-0.4f, 0.05f, -4f), 24); yield return Snap("p3-faces-away");
+            Look(new Vector3(-3.5f, 1.1f, -2f), new Vector3(0.6f, 0.3f, 5f), 30); yield return Snap("p4-backs");
+            for (int club = 0; club < 8; club += 2)
+            {
+                m.Setup(club, Career.SquadOf(club, 1), Career.Formations[0], club + 1, Career.SquadOf(club + 1, 1), Career.Formations[0]);
+                for (int i = 0; i < 6; i++) yield return null;
+                Look(new Vector3(0, 1f, -2f), new Vector3(0, 0.3f, -7f), 26); yield return Snap("k" + club);
+            }
+            // Each action, a few frames in.
+            var p = m.home.players[9];
+            var k = m.away.players[0];
+            foreach (var x in m.home.players) if (x != p) x.Teleport(new Vector3(-40, 0, 20), Vector3.right);
+            foreach (var x in m.away.players) if (x != k) x.Teleport(new Vector3(-40, 0, -20), Vector3.right);
+            m.referee.Teleport(new Vector3(-30, 0, 0), Vector3.right);
+            foreach (var (clip, frames) in new[] { ("run", 30), ("sprint", 45), ("pass", 4), ("shoot", 5), ("tackle", 9), ("celebrate", 40) })
+            {
+                p.Teleport(new Vector3(0, 0, 0), Vector3.right);
+                for (int i = 0; i < 25; i++) yield return null;
+                bool running = clip == "run" || clip == "sprint";
+                if (!running) p.Act(clip);
+                for (int i = 0; i < frames; i++) { p.Move(running ? Vector3.right : Vector3.zero, clip == "sprint"); yield return null; }
+                Look(p.transform.position + Vector3.up * 0.9f, new Vector3(1.8f, 0.3f, -4f), 32); yield return Snap("a-" + clip);
+            }
+            foreach (int side in new[] { -1, 1 })
+                foreach (int frames in new[] { 6, 14 })
+                {
+                    k.Teleport(new Vector3(51, 0, 0), Vector3.left);
+                    for (int i = 0; i < 30; i++) yield return null;
+                    k.Act(side < 0 ? "gk_dive" : "gk_dive_m");
+                    k.Lunge(new Vector3(0, 0, Vector3.Dot(k.transform.right, Vector3.forward) * side * 5f), 0.75f);
+                    for (int i = 0; i < frames; i++) yield return null;
+                    Look(new Vector3(51, 1f, 0), new Vector3(-7f, 0.6f, 0), 40); yield return Snap($"d{(side < 0 ? "left" : "right")}{frames:00}");
+                }
+            // Open play from the match camera.
+            cam.fieldOfView = 28;
+            cam.GetComponent<BroadcastCam>().enabled = true;
+            m.StartPlay();
+            for (int s = 0; s < 4; s++) { for (int i = 0; i < 140; i++) yield return null; yield return Snap("m" + s); }
+            Debug.Log("PITCHSIDE PEOPLE OK");
+            Application.Quit(0);
         }
 
         // Testing only (-shots): walks through every screen and saves pictures of them.

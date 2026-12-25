@@ -14,13 +14,14 @@ namespace Pitchside
         public Vector3 velocity;
         public float decide, tackleCd, stunUntil, saveLock;
 
-        const float Speed = 6.4f, SprintSpeed = 8.6f;
+        const float Speed = 5.6f, SprintSpeed = 8.2f;
+        public const float SprintClip = 5.9f; // ground speed of the sprint clip
         Vector3 moveDir;
         bool sprinting;
         float stride;
         Transform legL, legR, armL, armR;
         Animator anim;
-        System.Collections.Generic.HashSet<string> triggers;
+        GameObject body;
         static GameObject model;
         static RuntimeAnimatorController keeperAnim;
         static bool modelLoaded;
@@ -57,22 +58,7 @@ namespace Pitchside
                 body.transform.localRotation = Quaternion.identity;
                 p.anim = body.GetComponent<Animator>();
                 if (keeper && keeperAnim) p.anim.runtimeAnimatorController = keeperAnim;
-                p.triggers = new System.Collections.Generic.HashSet<string>();
-                foreach (var prm in p.anim.parameters)
-                    if (prm.type == AnimatorControllerParameterType.Trigger) p.triggers.Add(prm.name);
-                // Mixamo bot: main surface takes the shirt colour, joints take the shorts colour.
-                foreach (var r in body.GetComponentsInChildren<Renderer>())
-                {
-                    var mats = r.materials;
-                    foreach (var m in mats)
-                    {
-                        bool joints = m.name.ToLowerInvariant().Contains("joint");
-                        m.color = joints ? team.shorts * 0.9f : (keeper ? team.keeperColor : team.shirt);
-                        m.SetFloat("_Glossiness", 0.35f);
-                    }
-                    r.materials = mats;
-                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
-                }
+                p.body = body;
                 root.transform.localScale = Vector3.one * Random.Range(0.97f, 1.04f);
                 return p;
             }
@@ -117,6 +103,28 @@ namespace Pitchside
             return pivot;
         }
 
+        // Momentum: quick on the spot, wide turns at a sprint.
+        void Steer(Vector3 want, float dt)
+        {
+            float v = velocity.magnitude, target = want.magnitude;
+            if (v < 2f || target < 0.1f)
+            {
+                velocity = Vector3.MoveTowards(velocity, want, (target < 0.1f ? 13f : 16f) * dt);
+                return;
+            }
+            float off = Vector3.Angle(velocity, want) * Mathf.Deg2Rad;
+            var dir = Vector3.RotateTowards(velocity / v, want / target, Mathf.Lerp(9f, 4.2f, Mathf.InverseLerp(3f, SprintSpeed, v)) * dt, 0);
+            float cornering = Mathf.Lerp(1f, 0.3f, Mathf.InverseLerp(0.5f, 2.6f, off));
+            float goal = target * cornering;
+            velocity = dir * Mathf.MoveTowards(v, goal, (goal > v ? 7.5f : 15f) * dt);
+        }
+
+        // Dresses the body: kit, number and a face that always belongs to the same name.
+        public void Dress()
+        {
+            if (body) Look.Apply(body, team, isKeeper, number, playerName);
+        }
+
         void OnDestroy()
         {
             if (!anim) return;
@@ -124,9 +132,36 @@ namespace Pitchside
                 foreach (var m in r.materials) Destroy(m); // kit materials are per player
         }
 
-        public void Act(string trigger)
+        // Where each clip is worth starting: the wind-up before these times is too slow for play.
+        static float StartOf(string clip) => clip == "pass" ? 0.3f : clip == "shoot" ? 0.55f : clip.StartsWith("gk_dive") ? 0.5f : clip == "gk_catch" ? 0.2f : 0f;
+
+        public void Act(string clip)
         {
-            if (anim && triggers.Contains(trigger)) anim.SetTrigger(trigger);
+            if (anim && anim.HasState(0, Animator.StringToHash(clip))) anim.CrossFadeInFixedTime(clip, 0.07f, 0, StartOf(clip));
+        }
+
+        // A kick leaves the boot when the foot arrives, not when the button is pressed.
+        System.Action contact;
+        float contactAt;
+        public bool Winding => contact != null;
+
+        public void Strike(string clip, float delay, System.Action onContact)
+        {
+            Act(clip);
+            contact = onContact;
+            contactAt = Time.time + delay;
+        }
+
+        // Committed movement (slide tackles, dives): nothing can steer it until it ends.
+        Vector3 lunge;
+        float lungeUntil, lungeTime;
+        public bool Lunging => Time.time < lungeUntil;
+
+        public void Lunge(Vector3 v, float seconds)
+        {
+            lunge = v;
+            lungeTime = seconds;
+            lungeUntil = Time.time + seconds;
         }
 
         public void Move(Vector3 dir, bool sprint)
@@ -141,6 +176,8 @@ namespace Pitchside
             transform.position = pos;
             velocity = Vector3.zero;
             moveDir = Vector3.zero;
+            contact = null;
+            lungeUntil = 0;
             face.y = 0;
             if (face.sqrMagnitude > 0.01f) transform.rotation = Quaternion.LookRotation(face);
         }
@@ -151,23 +188,38 @@ namespace Pitchside
             if (dt <= 0) return;
             decide -= dt;
             tackleCd -= dt;
-            float top = (sprinting ? SprintSpeed : Speed) * (HasBall ? 0.9f : 1f) * (isKeeper ? 1.1f : stats == null ? 1f : Mathf.Lerp(0.9f, 1.08f, Skill(stats.pace)));
-            if (Time.time < stunUntil) top *= 0.3f;
-            velocity = Vector3.MoveTowards(velocity, moveDir * top, 22f * dt);
+            if (contact != null && Time.time >= contactAt)
+            {
+                var c = contact;
+                contact = null;
+                if (HasBall && !Match.I.Frozen) c();
+            }
+            if (Lunging) velocity = lunge * Mathf.Clamp01((lungeUntil - Time.time) / lungeTime * 1.6f);
+            else
+            {
+                float top = (sprinting ? SprintSpeed : Speed) * (HasBall ? 0.93f : 1f) * (stats == null || isKeeper ? 1f : Mathf.Lerp(0.9f, 1.08f, Skill(stats.pace)));
+                if (Time.time < stunUntil) top *= 0.25f;
+                if (Winding) top *= 0.55f;
+                Steer(moveDir * top, dt);
+            }
             var pos = transform.position + velocity * dt;
             pos.x = Mathf.Clamp(pos.x, -Match.HalfL - 3f, Match.HalfL + 3f);
             pos.z = Mathf.Clamp(pos.z, -Match.HalfW - 3f, Match.HalfW + 3f);
             pos.y = 0;
             transform.position = pos;
 
-            Vector3 face = velocity.sqrMagnitude > 0.2f ? velocity : (Match.I && Match.I.live ? Match.I.ball.transform.position - pos : transform.forward);
+            Vector3 face = velocity.sqrMagnitude > 1.2f && !(isKeeper && (Lunging || !HasBall)) ? velocity
+                : Match.I && Match.I.live && !HasBall ? Match.I.ball.transform.position - pos : transform.forward;
+            if (Winding) face = transform.forward;
             face.y = 0;
             if (face.sqrMagnitude > 0.001f)
                 transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(face), 1f - Mathf.Exp(-12f * dt));
 
             if (anim)
             {
-                anim.SetFloat("Speed", velocity.magnitude);
+                float v = velocity.magnitude;
+                anim.SetFloat("Speed", v);
+                anim.SetFloat("Rate", Mathf.Max(1f, v / SprintClip)); // legs keep up with the ground
                 return;
             }
 

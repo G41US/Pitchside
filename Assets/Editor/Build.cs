@@ -104,32 +104,33 @@ namespace Pitchside.EditorTools
             AssetDatabase.DeleteAsset(path);
             var ctrl = AnimatorController.CreateAnimatorControllerAtPath(path);
             ctrl.AddParameter("Speed", AnimatorControllerParameterType.Float);
+            ctrl.AddParameter(new AnimatorControllerParameter { name = "Rate", type = AnimatorControllerParameterType.Float, defaultFloat = 1 });
             var sm = ctrl.layers[0].stateMachine;
             var tree = new BlendTree { name = "Locomotion", blendParameter = "Speed", blendType = BlendTreeType.Simple1D, useAutomaticThresholds = false, hideFlags = HideFlags.HideInHierarchy };
             AssetDatabase.AddObjectToAsset(tree, ctrl);
-            foreach (var (n, t) in new[] { (Clip(idle) ? idle : "idle", 0f), ("jog", 3f), ("run", 6.2f), ("sprint", 8.6f) })
+            foreach (var (n, t) in new[] { (Clip(idle) ? idle : "idle", 0f), ("jog", 1.6f), ("run", 4f), ("sprint", Player.SprintClip) })
             {
                 var c = Clip(n);
                 if (c) tree.AddChild(c, t);
             }
             var loco = sm.AddState("Locomotion");
             loco.motion = tree;
+            loco.speedParameterActive = true;
+            loco.speedParameter = "Rate";
             sm.defaultState = loco;
-            foreach (var n in new[] { "pass", "shoot", "tackle", "gk_dive", "gk_catch", "celebrate" })
+            // Each action plays from code and hands back to running once its useful part is over.
+            foreach (var (n, clip, end, mirror) in new[] { ("pass", "pass", 0.52f, false), ("shoot", "shoot", 0.78f, false), ("tackle", "tackle", 0.85f, false), ("gk_catch", "gk_catch", 0.85f, false),
+                                                           ("gk_dive", "gk_dive", 0.8f, false), ("gk_dive_m", "gk_dive", 0.8f, true), ("celebrate", "celebrate", 0.95f, false) })
             {
-                var c = Clip(n);
+                var c = Clip(clip);
                 if (!c) continue;
-                ctrl.AddParameter(n, AnimatorControllerParameterType.Trigger);
                 var st = sm.AddState(n);
                 st.motion = c;
-                var to = sm.AddAnyStateTransition(st);
-                to.AddCondition(AnimatorConditionMode.If, 0, n);
-                to.duration = 0.08f;
-                to.canTransitionToSelf = false;
+                st.mirror = mirror;
                 var back = st.AddTransition(loco);
                 back.hasExitTime = true;
-                back.exitTime = 0.85f;
-                back.duration = 0.15f;
+                back.exitTime = end;
+                back.duration = 0.2f;
             }
             return ctrl;
         }

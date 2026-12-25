@@ -50,6 +50,14 @@ namespace Pitchside
             anyLockUntil = Time.time + 0.08f;
         }
 
+        // Off a keeper's gloves: he can't touch it again straight away.
+        public void Deflect(Vector3 velocity, Player by)
+        {
+            rb.velocity = velocity;
+            kicker = by;
+            kickerLockUntil = Time.time + 0.7f;
+        }
+
         public void Place(Vector3 pos)
         {
             owner = null;

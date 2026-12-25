@@ -12,6 +12,8 @@ namespace Pitchside
         public readonly List<Player> players = new List<Player>();
         public Player keeper;
         public Team opp;
+        public int style;
+        public int passes, completed;
         public int score, shots, onTarget, tackles;
         public float possession;
     }
@@ -20,8 +22,9 @@ namespace Pitchside
     {
         public string name, code;
         public Color shirt, shorts, socks, keeper;
+        public int style; // shirt: 0 plain, 1 stripes, 2 hoops, 3 sash, 4 halves
         public int level; // average rating of the squad in season 1
-        public Club(string n, string c, int lv, Color sh, Color so, Color sk, Color k) { name = n; code = c; level = lv; shirt = sh; shorts = so; socks = sk; keeper = k; }
+        public Club(string n, string c, int lv, Color sh, Color so, Color sk, Color k, int st) { style = st; name = n; code = c; level = lv; shirt = sh; shorts = so; socks = sk; keeper = k; }
     }
 
     public class Match : MonoBehaviour
@@ -29,14 +32,14 @@ namespace Pitchside
         public static Match I;
         public static readonly Club[] Clubs =
         {
-            new Club("Pitchside FC", "PIT", 66, new Color(0.78f, 0.08f, 0.1f), Color.white, new Color(0.78f, 0.08f, 0.1f), new Color(0.15f, 0.7f, 0.3f)),
-            new Club("Riverside United", "RIV", 70, new Color(0.1f, 0.22f, 0.7f), new Color(0.1f, 0.12f, 0.2f), Color.white, new Color(0.95f, 0.55f, 0.1f)),
-            new Club("Lagos Lions", "LAG", 74, new Color(0.05f, 0.5f, 0.25f), Color.white, new Color(0.05f, 0.5f, 0.25f), new Color(0.9f, 0.2f, 0.6f)),
-            new Club("Atlantic City", "ATL", 68, new Color(0.45f, 0.72f, 0.92f), Color.white, new Color(0.45f, 0.72f, 0.92f), new Color(0.95f, 0.85f, 0.1f)),
-            new Club("Northbridge", "NOR", 64, new Color(0.12f, 0.12f, 0.14f), new Color(0.12f, 0.12f, 0.14f), Color.white, new Color(0.2f, 0.8f, 0.9f)),
-            new Club("Crown Royals", "CRO", 72, new Color(0.42f, 0.15f, 0.6f), new Color(0.95f, 0.8f, 0.2f), new Color(0.42f, 0.15f, 0.6f), new Color(0.6f, 0.9f, 0.2f)),
-            new Club("Savanna Stars", "SAV", 62, new Color(0.95f, 0.62f, 0.1f), new Color(0.3f, 0.12f, 0.08f), new Color(0.95f, 0.62f, 0.1f), new Color(0.3f, 0.5f, 0.95f)),
-            new Club("Harbour Athletic", "HAR", 60, new Color(0.05f, 0.48f, 0.5f), new Color(0.03f, 0.15f, 0.2f), Color.white, new Color(0.9f, 0.3f, 0.3f)),
+            new Club("Pitchside FC", "PIT", 66, new Color(0.78f, 0.08f, 0.1f), Color.white, new Color(0.78f, 0.08f, 0.1f), new Color(0.15f, 0.7f, 0.3f), 0),
+            new Club("Riverside United", "RIV", 70, new Color(0.1f, 0.22f, 0.7f), new Color(0.1f, 0.12f, 0.2f), Color.white, new Color(0.95f, 0.55f, 0.1f), 3),
+            new Club("Lagos Lions", "LAG", 74, new Color(0.05f, 0.5f, 0.25f), Color.white, new Color(0.05f, 0.5f, 0.25f), new Color(0.9f, 0.2f, 0.6f), 2),
+            new Club("Atlantic City", "ATL", 68, new Color(0.45f, 0.72f, 0.92f), Color.white, new Color(0.45f, 0.72f, 0.92f), new Color(0.95f, 0.85f, 0.1f), 1),
+            new Club("Northbridge", "NOR", 64, new Color(0.12f, 0.12f, 0.14f), new Color(0.12f, 0.12f, 0.14f), Color.white, new Color(0.2f, 0.8f, 0.9f), 0),
+            new Club("Crown Royals", "CRO", 72, new Color(0.42f, 0.15f, 0.6f), new Color(0.95f, 0.8f, 0.2f), new Color(0.42f, 0.15f, 0.6f), new Color(0.6f, 0.9f, 0.2f), 4),
+            new Club("Savanna Stars", "SAV", 62, new Color(0.95f, 0.62f, 0.1f), new Color(0.3f, 0.12f, 0.08f), new Color(0.95f, 0.62f, 0.1f), new Color(0.3f, 0.5f, 0.95f), 1),
+            new Club("Harbour Athletic", "HAR", 60, new Color(0.05f, 0.48f, 0.5f), new Color(0.03f, 0.15f, 0.2f), Color.white, new Color(0.9f, 0.3f, 0.3f), 3),
         };
         public bool live, penalty;
         public Player referee, penaltyTaker, lastScorer;
@@ -73,11 +76,13 @@ namespace Pitchside
 
         // Input from the HUD.
         public Vector2 stick;
-        public bool sprintHeld;
+        public bool sprintHeld, pressHeld;
+        public bool demo; // nobody at the controls: both sides play themselves
 
         Camera cam;
         Transform marker, ring;
-        Player receiver;
+        Player receiver, offside;
+        float runUntil;
         float freezeUntil, switchTimer, bannerUntil;
         Team pendingKickoff;
 
@@ -92,7 +97,7 @@ namespace Pitchside
         }
 
         static Team MakeTeam(Club c, int dir, bool user) =>
-            new Team { name = c.name, code = c.code, dir = dir, user = user, shirt = c.shirt, shorts = c.shorts, socks = c.socks, keeperColor = c.keeper };
+            new Team { name = c.name, code = c.code, dir = dir, user = user, shirt = c.shirt, shorts = c.shorts, socks = c.socks, keeperColor = c.keeper, style = c.style };
 
         // Builds both squads and the referee for the chosen clubs; play starts with StartPlay().
         public void Setup(int homeClub, List<Footballer> homeSquad, Formation homeShape, int awayClub, List<Footballer> awaySquad, Formation awayShape)
@@ -105,6 +110,7 @@ namespace Pitchside
             {
                 away.shirt = away.socks = new Color(0.94f, 0.94f, 0.92f);
                 away.shorts = new Color(0.1f, 0.1f, 0.12f);
+                away.style = 0;
             }
             home.opp = away;
             away.opp = home;
@@ -117,6 +123,7 @@ namespace Pitchside
                     p.misplaced = p.stats.role != shape.roles[i];
                     p.number = Numbers[i];
                     p.playerName = p.stats.Surname;
+                    p.Dress();
                     t.players.Add(p);
                     if (i == 0) t.keeper = p;
                 }
@@ -134,6 +141,7 @@ namespace Pitchside
             var refKit = new Team { code = "REF", shirt = new Color(0.95f, 0.85f, 0.1f), shorts = new Color(0.08f, 0.08f, 0.1f), socks = new Color(0.08f, 0.08f, 0.1f), keeperColor = Color.black };
             referee = Player.Create(refKit, Vector2.zero, false);
             referee.playerName = "Referee";
+            referee.Dress();
             LineUp();
         }
 
@@ -148,7 +156,7 @@ namespace Pitchside
             ResetState();
             live = false;
             home = away = null;
-            controlled = lastScorer = penaltyTaker = receiver = null;
+            controlled = lastScorer = penaltyTaker = receiver = offside = null;
             ball.Place(new Vector3(0, Ball.Radius, 0));
         }
 
@@ -178,6 +186,7 @@ namespace Pitchside
                 p.misplaced = p.stats.role != shape.roles[i];
                 p.playerName = p.stats.Surname;
                 if (!started.Contains(p.stats)) p.number = number++;
+                p.Dress();
             }
         }
 
@@ -212,7 +221,7 @@ namespace Pitchside
         {
             foreach (var t in new[] { home, away })
             {
-                t.score = t.shots = t.onTarget = t.tackles = 0;
+                t.score = t.shots = t.onTarget = t.tackles = t.passes = t.completed = 0;
                 t.possession = 0;
             }
             home.dir = 1;
@@ -235,6 +244,8 @@ namespace Pitchside
             kicker.Teleport(new Vector3(-0.6f * taker.dir, 0, 0), new Vector3(taker.dir, 0, 0));
             ball.Take(kicker);
             Sound.I?.Whistle();
+            receiver = offside = sliding = null;
+            setPiece = false;
             if (taker.user) controlled = kicker;
             else controlled = Nearest(home.players, ball.transform.position, true);
             freezeUntil = Time.time + 1.2f;
@@ -288,10 +299,11 @@ namespace Pitchside
                 CheckOut();
                 return;
             }
-            UpdateControlled();
+            if (demo) controlled = null; else UpdateControlled();
             Think(home);
             Think(away);
             UserMove();
+            SlideContact();
             LoosePickup();
             CheckOut();
         }
@@ -329,11 +341,19 @@ namespace Pitchside
         void UserMove()
         {
             if (!controlled) return;
-            controlled.Move(StickWorld(), sprintHeld || Input.GetKey(KeyCode.LeftShift));
+            var s = StickWorld();
+            bool sprint = sprintHeld || Input.GetKey(KeyCode.LeftShift);
+            bool press = pressHeld || Input.GetKey(KeyCode.J);
+            // A pass on its way to you is met for you until you steer.
+            if (controlled == receiver && !ball.owner && s.sqrMagnitude < 0.1f) Chase(controlled);
+            else if (press && ball.owner && ball.owner.team == away && !ball.owner.isKeeper) Jockey(controlled, sprint, 0.4f);
+            else controlled.Move(s, sprint);
             if (Input.GetKeyDown(KeyCode.J)) PassPressed();
+            if (Input.GetKeyDown(KeyCode.L)) ThroughPressed();
             if (Input.GetKeyUp(KeyCode.Space)) ShootReleased(1f);
-            if (Input.GetKeyDown(KeyCode.Q)) SwitchPressed();
         }
+
+        public bool Attacking => ball.owner && ball.owner.team == home;
 
         void UpdateControlled()
         {
@@ -366,61 +386,61 @@ namespace Pitchside
             switchTimer = 1f;
         }
 
+        Vector3 Aim()
+        {
+            var pref = StickWorld();
+            return pref.sqrMagnitude < 0.09f ? controlled.transform.forward : pref.normalized;
+        }
+
         public void PassPressed()
         {
-            if (Frozen || penalty || shootout || !controlled) return;
-            if (controlled.HasBall)
-            {
-                var pref = StickWorld();
-                if (pref.sqrMagnitude < 0.09f) pref = controlled.transform.forward;
-                var mate = BestPass(controlled, pref.normalized, 4f);
-                if (mate)
-                {
-                    Pass(controlled, mate);
-                    controlled = mate;
-                    switchTimer = 1.2f;
-                }
-            }
-            else TryTackle(controlled, 2.1f, 0.55f);
+            if (Frozen || penalty || shootout || !controlled || !controlled.HasBall || controlled.Winding) return;
+            var mate = BestPass(controlled, Aim(), 4f, false);
+            if (mate) Pass(controlled, mate, false);
+        }
+
+        // Attacking: a ball into the space ahead of a runner. Defending: change player.
+        public void ThroughPressed()
+        {
+            if (!Attacking) { SwitchPressed(); return; }
+            if (Frozen || penalty || shootout || !controlled || !controlled.HasBall || controlled.Winding) return;
+            var mate = BestPass(controlled, Aim(), 3f, true);
+            if (mate) Pass(controlled, mate, true);
         }
 
         public void ShootReleased(float power)
         {
-            if (Frozen || !controlled || !controlled.HasBall) return;
+            if (Frozen || !controlled) return;
+            if (!controlled.HasBall)
+            {
+                if (!penalty && !shootout && ball.owner && ball.owner.team == away) Slide(controlled, StickWorld());
+                return;
+            }
+            if (controlled.Winding) return;
             var s = stick.y + Input.GetAxisRaw("Vertical");
             Shoot(controlled, Mathf.Clamp(power, 0.25f, 1f), Mathf.Clamp(s, -1f, 1f));
         }
 
         // ---------- AI ----------
 
+        readonly HashSet<Player> marked = new HashSet<Player>();
+
         void Think(Team t)
         {
-            var b = ball.transform.position;
             bool ours = ball.owner && ball.owner.team == t;
             Player chaser = null, cover = null;
             if (ball.owner) receiver = null;
+            marked.Clear();
             if (!ours)
             {
-                var aim = ball.owner ? ball.owner.transform.position : b + ball.rb.velocity * 0.3f;
-                float bd = float.MaxValue;
-                foreach (var p in t.players)
+                var aim = ball.owner ? ball.owner.transform.position : ball.transform.position;
+                chaser = Closest(t, aim, null);
+                if (ball.owner)
                 {
-                    if (p.isKeeper || (t.user && p == controlled)) continue;
-                    float d = Flat(p.transform.position - aim);
-                    if (d < bd) { bd = d; chaser = p; }
-                }
-                if (t.user && bd > 14f) chaser = null; // the user does the pressing
-                if (!t.user && ball.owner)
-                {
-                    // Second defender cuts off the path to goal.
-                    float cd = float.MaxValue;
-                    foreach (var p in t.players)
-                    {
-                        if (p.isKeeper || p == chaser) continue;
-                        float d = Flat(p.transform.position - aim);
-                        if (d < cd) { cd = d; cover = p; }
-                    }
-                    if (cd > 18f) cover = null;
+                    if (t.user && chaser && controlled && Flat(controlled.transform.position - aim) < 12f) chaser = null; // the user is on it
+                    cover = Closest(t, aim, chaser);
+                    if (cover && Flat(cover.transform.position - aim) > 18f) cover = null;
+                    marked.Add(ball.owner);
                 }
             }
 
@@ -429,35 +449,130 @@ namespace Pitchside
                 if (t.user && p == controlled) continue;
                 if (p.isKeeper) Keeper(p);
                 else if (ball.owner == p) Carry(p);
-                else if (p == chaser || (p == receiver && !ball.owner)) Chase(p);
+                else if (p == receiver && !ball.owner) Chase(p);
+                else if (p == chaser) { if (ball.owner) Jockey(p, Flat(ball.owner.transform.position - p.transform.position) > 5f, 0.3f); else if (receiver == null || receiver.team != t) Chase(p); else Position(p); }
                 else if (p == cover) Cover(p);
                 else Position(p);
             }
         }
 
+        Player Closest(Team t, Vector3 aim, Player skip)
+        {
+            Player best = null;
+            float bd = float.MaxValue;
+            foreach (var p in t.players)
+            {
+                if (p.isKeeper || p == skip || p.Lunging || Time.time < p.stunUntil || (t.user && p == controlled)) continue;
+                float d = Flat(p.transform.position - aim);
+                if (d < bd) { bd = d; best = p; }
+            }
+            return best;
+        }
+
+        // Where the runner and the loose ball can first meet.
+        Vector3 Meet(Player p, float speed)
+        {
+            var b = ball.transform.position;
+            var v = ball.rb.velocity; v.y = 0;
+            for (float t = 0.1f; t < 2.5f; t += 0.1f)
+            {
+                var at = b + v * ((1 - Mathf.Exp(-0.45f * t)) / 0.45f);
+                if (Flat(at - p.transform.position) <= speed * t + 0.4f) return at;
+            }
+            return b + v * 1.5f;
+        }
+
         void Chase(Player p)
         {
-            var aim = ball.owner ? ball.owner.transform.position : ball.transform.position + ball.rb.velocity * 0.3f;
-            var d = aim - p.transform.position; d.y = 0;
-            p.Move(d.normalized * Mathf.Clamp01(d.magnitude), d.magnitude > 4f);
-            if (ball.owner && ball.owner.team != p.team) TryTackle(p, 1.3f, 0.3f);
+            var d = Meet(p, 7f) - p.transform.position; d.y = 0;
+            p.Move(d.normalized * Mathf.Clamp01(d.magnitude), d.magnitude > 2.5f);
+        }
+
+        // Stay goal-side of the man on the ball, close in, and pick a moment.
+        void Jockey(Player p, bool sprint, float chance)
+        {
+            var o = ball.owner;
+            var goal = new Vector3(-HalfL * p.team.dir, 0, 0);
+            var at = o.transform.position + o.velocity * 0.25f;
+            float gap = Flat(o.transform.position - p.transform.position);
+            var target = at + (goal - at).normalized * (gap > 3f ? 1.4f : 0.7f);
+            var d = target - p.transform.position; d.y = 0;
+            p.Move(d.normalized * Mathf.Clamp01(d.magnitude * 1.5f), sprint);
+            if (gap < 1.5f) TryTackle(p, 1.5f, chance);
         }
 
         void Cover(Player p)
         {
             var b = ball.owner.transform.position;
             var goal = new Vector3(-HalfL * p.team.dir, 0, 0);
-            var target = b + (goal - b).normalized * 6f;
+            Go(p, b + (goal - b).normalized * 6.5f, 6f);
+        }
+
+        void Go(Player p, Vector3 target, float sprintOver)
+        {
             var d = target - p.transform.position; d.y = 0;
-            p.Move(d.magnitude > 0.5f ? d.normalized * Mathf.Clamp01(d.magnitude / 3f) : Vector3.zero, d.magnitude > 6f);
+            float m = d.magnitude;
+            p.Move(m > 0.7f ? d / m * Mathf.Clamp01(m / 2.5f) : Vector3.zero, m > sprintOver);
         }
 
         void Position(Player p)
         {
-            var target = FormationTarget(p);
-            var d = target - p.transform.position; d.y = 0;
-            float m = d.magnitude;
-            p.Move(m > 1f ? d / m * Mathf.Clamp01(m / 3f) : Vector3.zero, m > 10f);
+            var t = p.team;
+            var spot = FormationTarget(p);
+            if (ball.owner && ball.owner.team == t) { Go(p, Support(p, spot), 7f); return; }
+            // Pick up the nearest free man near your zone, goal-side.
+            Player man = null;
+            float bd = p.slot.x < -0.5f ? 13f : 9f;
+            foreach (var o in t.opp.players)
+            {
+                if (o.isKeeper || marked.Contains(o)) continue;
+                float d = Flat(o.transform.position - spot);
+                if (d < bd) { bd = d; man = o; }
+            }
+            if (man)
+            {
+                marked.Add(man);
+                var goal = new Vector3(-HalfL * t.dir, 0, 0);
+                var m = man.transform.position + man.velocity * 0.3f;
+                // Tighter near our own goal, looser upfield.
+                float tight = Mathf.InverseLerp(20f, -40f, m.x * t.dir);
+                spot = Vector3.Lerp(spot, m + (goal - m).normalized * Mathf.Lerp(5f, 2.4f, tight), Mathf.Lerp(0.25f, 0.75f, tight));
+            }
+            Go(p, spot, 6f);
+        }
+
+        // Second-last opponent: nobody may wait beyond him.
+        public float OffsideLine(Team t)
+        {
+            float last = -99f, second = -99f;
+            foreach (var o in t.opp.players)
+            {
+                float x = o.transform.position.x * t.dir;
+                if (x > last) { second = last; last = x; } else if (x > second) second = x;
+            }
+            return Mathf.Max(0f, second, ball.transform.position.x * t.dir);
+        }
+
+        // Off the ball: front men threaten the space behind, the rest offer an angle.
+        Vector3 Support(Player p, Vector3 spot)
+        {
+            var t = p.team;
+            var b = ball.transform.position;
+            float phase = Mathf.PerlinNoise(p.number * 7.3f, Time.time * 0.22f); // each man's own rhythm
+            float x = spot.x * t.dir, line = OffsideLine(t);
+            if (p.slot.x > -0.3f || (p.slot.x > -0.45f && phase > 0.62f))
+            {
+                x = Mathf.Max(x, line - (phase > 0.5f ? 0.8f : 6f));
+                spot.z += (phase - 0.5f) * 22f;
+            }
+            x = Mathf.Min(x, line - 0.6f, HalfL - 5f);
+            if (Time.time < runUntil && p == receiver) x += 8f;
+            spot.x = x * t.dir;
+            // Step out from behind a marker.
+            foreach (var o in t.opp.players)
+                if (DistToSegment(o.transform.position, b, spot) < 1.6f) { spot.z += Mathf.Sign(spot.z - o.transform.position.z + 0.01f) * 3.5f; break; }
+            spot.z = Mathf.Clamp(spot.z, -HalfW + 1.5f, HalfW - 1.5f);
+            return spot;
         }
 
         Vector3 FormationTarget(Player p)
@@ -466,8 +581,8 @@ namespace Pitchside
             var b = ball.transform.position;
             bool attacking = ball.owner && ball.owner.team == t;
             float prog = Mathf.Clamp(b.x * t.dir / HalfL, -1f, 1f);
-            float x = Mathf.Clamp(p.slot.x + 0.25f + prog * 0.5f + (attacking ? 0.2f : 0f), -0.9f, 0.85f);
-            float z = Mathf.Clamp(p.slot.y * HalfW * 0.78f + b.z * 0.3f, -HalfW + 2f, HalfW - 2f);
+            float x = Mathf.Clamp(p.slot.x + 0.24f + prog * 0.55f + (attacking ? 0.26f : 0f), -0.9f, 0.85f);
+            float z = Mathf.Clamp(p.slot.y * HalfW * (attacking ? 0.95f : 0.68f) + b.z * (attacking ? 0.15f : 0.32f), -HalfW + 2f, HalfW - 2f);
             return new Vector3(x * HalfL * t.dir, 0, z);
         }
 
@@ -475,28 +590,52 @@ namespace Pitchside
         {
             var t = p.team;
             var pos = p.transform.position;
-            var toGoal = new Vector3(HalfL * t.dir, 0, 0) - pos; toGoal.y = 0;
+            if (p.Winding) return;
+            var goal = new Vector3(HalfL * t.dir, 0, 0);
+            var toGoal = goal - pos; toGoal.y = 0;
             float dg = toGoal.magnitude;
-            var near = Nearest(t.opp.players, pos, false);
-            float dOpp = Flat(near.transform.position - pos);
+            float dOpp = Flat(Nearest(t.opp.players, pos, false).transform.position - pos);
 
             if (p.decide <= 0)
             {
-                p.decide = Random.Range(0.35f, 0.7f);
-                if (dg < 23f && Random.value < 0.55f) { Shoot(p, Random.Range(0.5f, 1f), Random.Range(-0.9f, 0.9f)); return; }
-                if ((dOpp < 3.5f && Random.value < 0.75f) || Random.value < 0.12f)
+                p.decide = Random.Range(0.25f, 0.5f);
+                float angle = Mathf.Abs(pos.z) / Mathf.Max(1f, HalfL - pos.x * t.dir);
+                float want = Mathf.InverseLerp(33f, 14f, dg) * (angle > 1.6f ? 0.25f : 1f) * (Blocked(pos, goal, t) ? 0.45f : 1.1f);
+                if (dg < 30f && Random.value < want) { Shoot(p, Random.Range(0.55f, 1f), Random.Range(-0.95f, 0.95f)); return; }
+                bool wide = Mathf.Abs(pos.z) > 17f && pos.x * t.dir > HalfL - 20f;
+                bool pressed = dOpp < 3f;
+                if (Random.value < (pressed ? 0.75f : wide ? 0.6f : 0.25f))
                 {
-                    var mate = BestPass(p, toGoal.normalized, 1.5f);
-                    if (mate) { Pass(p, mate); return; }
+                    bool through = Random.value < (pressed ? 0.2f : 0.5f);
+                    var mate = BestPass(p, wide ? new Vector3(0, 0, -Mathf.Sign(pos.z)) : toGoal.normalized, pressed ? 0.6f : 1.6f, through);
+                    // With time on the ball, only a pass that gains ground beats running with it.
+                    if (mate && (pressed || wide || through || (mate.transform.position.x - pos.x) * t.dir > 4f)) { Pass(p, mate, through); return; }
                 }
             }
-            var dir = toGoal.normalized;
-            if (dOpp < 6f)
+            // Dribble: of several headings, take the one with room that still goes forward.
+            Vector3 best = toGoal.normalized;
+            float bs = -99f;
+            for (int a = -100; a <= 100; a += 20)
             {
-                var away = pos - near.transform.position; away.y = 0;
-                dir = (dir + away.normalized * 0.7f).normalized;
+                var dir = Quaternion.Euler(0, a, 0) * toGoal.normalized;
+                float s = Mathf.Cos(a * Mathf.Deg2Rad) * 1.3f + Vector3.Dot(dir, p.transform.forward) * 0.35f;
+                var ahead = pos + dir * 5f;
+                if (Mathf.Abs(ahead.z) > HalfW - 1f || Mathf.Abs(ahead.x) > HalfL - 0.5f) s -= 3f;
+                foreach (var o in t.opp.players)
+                {
+                    float d = DistToSegment(o.transform.position + o.velocity * 0.25f, pos, ahead);
+                    if (d < 3f) s -= (3f - d) * 0.7f;
+                }
+                if (s > bs) { bs = s; best = dir; }
             }
-            p.Move(dir, dOpp > 4f);
+            p.Move(best, dOpp > 4.5f || Vector3.Dot(best, p.transform.forward) > 0.9f && dOpp < 2.5f);
+        }
+
+        bool Blocked(Vector3 from, Vector3 to, Team t)
+        {
+            foreach (var o in t.opp.players)
+                if (!o.isKeeper && DistToSegment(o.transform.position, from, to) < 0.8f && Flat(o.transform.position - from) < 9f) return true;
+            return false;
         }
 
         void Keeper(Player k)
@@ -507,132 +646,277 @@ namespace Pitchside
             if (ball.owner == k)
             {
                 k.Move(Vector3.zero, false);
-                if (k.decide <= 0)
+                if (k.decide <= 0 && !k.Winding)
                 {
-                    var mate = BestPass(k, new Vector3(t.dir, 0, 0), 1f);
-                    if (mate) Pass(k, mate);
-                    k.decide = 0.5f;
+                    var mate = BestPass(k, new Vector3(t.dir, 0, 0), 0.6f, false);
+                    if (mate) Pass(k, mate, false);
+                    k.decide = 0.6f;
                 }
                 return;
             }
-
-            float bx = Mathf.Abs(b.x - gx);
-            bool inBox = bx < 16.5f && Mathf.Abs(b.z) < 20f;
-            Vector3 target;
-            if (inBox && !ball.owner && ball.rb.velocity.magnitude < 9f && Nearest(AllPlayers(), b, false) == k)
-                target = b;
-            else
-            {
-                float outBy = Mathf.Lerp(1f, 6f, Mathf.InverseLerp(45f, 10f, bx));
-                target = new Vector3(gx + outBy * t.dir, 0, Mathf.Clamp(b.z * 0.35f, -3f, 3f));
-            }
-            var d = target - k.transform.position; d.y = 0;
-            k.Move(d.magnitude > 0.3f ? d.normalized * Mathf.Clamp01(d.magnitude / 2f) : Vector3.zero, true);
-
             TrySave(k);
+            if (k.Lunging) return;
+
+            var goal = new Vector3(gx, 0, 0);
+            var out_ = b - goal; out_.y = 0;
+            float bd = out_.magnitude;
+            Vector3 target;
+            var first = Nearest(AllPlayers(), b, false);
+            if (bd < 17f && Mathf.Abs(b.z) < 19f && !ball.owner && ball.rb.velocity.magnitude < 10f && first == k) target = b;
+            // One on one: come out and make the goal small.
+            else if (ball.owner && ball.owner.team != t && bd < 16f && !Covered(k, goal)) target = goal + out_ * 0.55f;
+            else target = goal + out_.normalized * Mathf.Lerp(1.2f, 5f, Mathf.InverseLerp(12f, 50f, bd));
+            target.z = Mathf.Clamp(target.z, -9f, 9f);
+            var d = target - k.transform.position; d.y = 0;
+            k.Move(d.magnitude > 0.25f ? d.normalized * Mathf.Clamp01(d.magnitude / 1.5f) : Vector3.zero, d.magnitude > 3f);
+            if (ball.owner && ball.owner.team != t && Flat(b - k.transform.position) < 1.3f && Time.time > k.saveLock)
+            {
+                k.saveLock = Time.time + 1f; // smothers it at the striker's feet, or doesn't
+                if (Random.value < Mathf.Lerp(0.35f, 0.7f, k.Skill(k.stats.keep))) { ball.owner.stunUntil = Time.time + 0.7f; k.Act("gk_catch"); Claim(k); }
+            }
         }
 
+        bool Covered(Player k, Vector3 goal)
+        {
+            foreach (var p in k.team.players)
+                if (p != k && Flat(p.transform.position - goal) < Flat(ball.transform.position - goal) - 0.5f && DistToSegment(p.transform.position, ball.transform.position, goal) < 2.5f) return true;
+            return false;
+        }
+
+        void Claim(Player k)
+        {
+            ball.Take(k);
+            receiver = offside = null;
+            k.decide = 1.4f;
+        }
+
+        // Reads the shot, throws himself at where it will cross, and only stops what he reaches.
         void TrySave(Player k)
         {
+            if (ball.owner || !ball.CanTake(k)) return;
             var b = ball.transform.position;
-            if (ball.owner || Time.time < k.saveLock || !ball.CanTake(k)) return;
-            var rel = b - k.transform.position;
-            if (new Vector2(rel.x, rel.z).magnitude < 2.2f && b.y < 2.7f)
+            var v = ball.rb.velocity;
+            var pos = k.transform.position;
+            float side = shootout ? 1f : -k.team.dir;      // +1: defending the +x goal
+            float skill = k.Skill(k.stats.keep);
+            float speed = v.magnitude;
+            if (!k.Lunging && Time.time >= k.saveLock && v.x * side > 7f)
             {
-                k.saveLock = Time.time + 0.8f;
-                float sp = ball.rb.velocity.magnitude;
-                float chance = Mathf.Clamp(1.05f - (sp - 12f) * 0.035f + (k.stats.keep - 68) * 0.006f, 0.3f, 0.97f);
-                k.Act(Mathf.Abs(rel.z) > 0.9f || b.y > 1.6f ? "gk_dive" : "gk_catch");
-                if (Random.value < chance)
+                float time = (pos.x - b.x) / v.x;
+                if (time > 0 && time < Mathf.Lerp(0.5f, 0.68f, skill))
                 {
-                    Event($"Save by {k.playerName}");
-                    if (sp > 12f && !shootout) k.team.opp.onTarget++;
-                    ball.Take(k);
-                    k.decide = 1.2f;
+                    float z = b.z + v.z * time, y = b.y + v.y * time - 4.9f * time * time;
+                    float toLine = (HalfL * side - b.x) / v.x, zLine = b.z + v.z * toLine;
+                    if (Mathf.Abs(zLine) < GoalHalf + 0.8f && y < 3.2f)
+                    {
+                        float dz = z - pos.z + Random.Range(-1f, 1f) * Mathf.Lerp(0.45f, 0.1f, skill);
+                        k.saveLock = Time.time + 1.3f;
+                        if (Mathf.Abs(dz) < 0.7f) { k.Act("gk_catch"); k.Lunge(new Vector3(0, 0, dz / Mathf.Max(time, 0.12f)), Mathf.Max(time, 0.12f)); }
+                        else Dive(k, dz, Mathf.Lerp(4.8f, 6.2f, skill));
+                    }
                 }
-                else ball.rb.velocity *= 0.8f;
             }
+            // Hands: a body's height standing, further along the dive.
+            var hands = pos + Vector3.up * Mathf.Clamp(b.y, 0.3f, k.Lunging ? 2.3f : 2.1f);
+            if (k.Lunging) hands += k.velocity.normalized * 0.7f;
+            var gap = b - hands;
+            if (Mathf.Abs(gap.x) > 0.9f || new Vector2(gap.y, gap.z).magnitude > 0.92f) return;
+            if (speed > 12f && !shootout) k.team.opp.onTarget++;
+            k.saveLock = Time.time + 0.8f;
+            if (Random.value < Mathf.Clamp(1.25f - speed * 0.035f + skill * 0.2f, 0.15f, 0.98f))
+            {
+                Event($"Save by {k.playerName}");
+                Claim(k);
+                return;
+            }
+            Event($"{k.playerName} parries");
+            ball.lastTouch = k;
+            ball.Deflect(new Vector3(-v.x * 0.25f, Random.Range(1f, 3f), (gap.z >= 0 ? 1 : -1) * Random.Range(4f, 8f)), k);
+        }
+
+        void Dive(Player k, float dz, float speed)
+        {
+            // The clip throws him to his left; the mirrored one to his right.
+            bool left = Vector3.Dot(new Vector3(0, 0, dz), -k.transform.right) > 0;
+            k.Act(left ? "gk_dive" : "gk_dive_m");
+            k.Lunge(new Vector3(0, 0, Mathf.Sign(dz) * Mathf.Min(speed, Mathf.Abs(dz) * 3.2f)), 0.75f);
+            k.stunUntil = Time.time + 1.5f;
         }
 
         // ---------- Actions ----------
 
-        Player BestPass(Player from, Vector3 pref, float alignWeight)
+        Player BestPass(Player from, Vector3 pref, float alignWeight, bool through)
         {
             var t = from.team;
             var pos = from.transform.position;
+            float line = OffsideLine(t);
             Player best = null;
-            float bestScore = -999f;
+            float bestScore = -2.2f;
             foreach (var m in t.players)
             {
                 if (m == from || m.isKeeper) continue;
-                var v = m.transform.position - pos; v.y = 0;
+                var to = m.transform.position + (through ? Ahead(m) : m.velocity * 0.4f);
+                var v = to - pos; v.y = 0;
                 float d = v.magnitude;
-                if (d < 5f || d > 48f) continue;
-                float score = Vector3.Dot(v / d, pref) * alignWeight + v.x * t.dir * 0.035f - d * 0.01f;
+                if (d < 4f || d > 45f) continue;
+                float score = Vector3.Dot(v / d, pref) * alignWeight + v.x * t.dir * (through ? 0.08f : 0.055f) - d * 0.018f;
+                if (m.transform.position.x * t.dir > line + 0.2f) score -= 3f;
                 float open = 99f;
                 foreach (var o in t.opp.players)
                 {
-                    var op = o.transform.position;
-                    open = Mathf.Min(open, Flat(op - m.transform.position));
-                    if (DistToSegment(op, pos, m.transform.position) < 1.4f) score -= 2.5f;
+                    var op = o.transform.position + o.velocity * 0.3f;
+                    open = Mathf.Min(open, Flat(op - to));
+                    float near = DistToSegment(op, pos, to);
+                    if (near < 2f && d < 28f) score -= (2f - near) * 1.4f;
                 }
-                score += Mathf.Min(open, 8f) * 0.25f;
+                score += Mathf.Min(open, 7f) * 0.22f;
                 if (score > bestScore) { bestScore = score; best = m; }
+            }
+            // The user always gets a pass away; the AI may prefer to keep it.
+            return best ? best : from.team.user && from == controlled ? NearestMate(from, pref) : null;
+        }
+
+        Player NearestMate(Player from, Vector3 pref)
+        {
+            Player best = null;
+            float bs = float.MaxValue;
+            foreach (var m in from.team.players)
+            {
+                if (m == from || m.isKeeper) continue;
+                var v = m.transform.position - from.transform.position;
+                float s = Flat(v) * (1.6f - Vector3.Dot(v.normalized, pref));
+                if (s < bs) { bs = s; best = m; }
             }
             return best;
         }
 
-        void Pass(Player from, Player to)
+        Vector3 Ahead(Player m) => new Vector3(m.team.dir * 7f, 0, 0) + m.velocity * 0.6f;
+
+        void Pass(Player from, Player to, bool through)
         {
-            var target = to.transform.position + to.velocity * 0.5f;
-            var v = target - from.transform.position; v.y = 0;
-            float d = v.magnitude;
-            // Weaker passers miss their man by more, and more so over distance.
-            float miss = d * Mathf.Lerp(0.1f, 0.012f, from.Skill(from.stats.pass));
-            v = Quaternion.Euler(0, Mathf.Atan2(Random.Range(-miss, miss), d) * Mathf.Rad2Deg, 0) * v;
-            float speed = Mathf.Min(9f + d * 0.6f, 30f);
-            var vel = v / d * speed + Vector3.up * (d > 25f ? d * 0.22f : 0.4f);
-            from.transform.rotation = Quaternion.LookRotation(v);
-            from.Act("pass");
-            ball.Kick(vel);
-            receiver = to;
+            var look = to.transform.position - from.transform.position; look.y = 0;
+            from.transform.rotation = Quaternion.LookRotation(look);
+            from.Strike("pass", 0.15f, () =>
+            {
+                var pos = from.transform.position;
+                var target = to.transform.position;
+                float d = Flat(target - pos), speed = 0;
+                for (int i = 0; i < 2; i++) // lead the runner by the ball's travel time
+                {
+                    speed = Mathf.Min(8f + d * 0.52f, 27f);
+                    target = to.transform.position + (through ? Ahead(to) : to.velocity * (d / speed * 0.9f));
+                    target.x = Mathf.Clamp(target.x, -HalfL + 2f, HalfL - 2f);
+                    target.z = Mathf.Clamp(target.z, -HalfW + 1f, HalfW - 1f);
+                    d = Flat(target - pos);
+                }
+                var v = target - pos; v.y = 0;
+                // Weaker passers miss their man by more, and more so over distance.
+                float miss = d * Mathf.Lerp(0.09f, 0.01f, from.Skill(from.stats.pass));
+                v = Quaternion.Euler(0, Mathf.Atan2(Random.Range(-miss, miss), d) * Mathf.Rad2Deg, 0) * v;
+                offside = !setPiece && to.transform.position.x * to.team.dir > OffsideLine(to.team) + 0.35f ? to : null;
+                setPiece = false;
+                bool lofted = d > 27f || (d > 14f && Blocked(pos, target, from.team));
+                if (lofted)
+                {
+                    float time = Mathf.Lerp(0.9f, 1.9f, Mathf.InverseLerp(14f, 45f, d));
+                    ball.Kick(v.normalized * (d / time * 1.12f) + Vector3.up * (4.9f * time));
+                }
+                else ball.Kick(v.normalized * speed + Vector3.up * 0.3f);
+                from.team.passes++;
+                receiver = to;
+                runUntil = Time.time + 2f;
+                if (from.team.user && !demo) { controlled = to; switchTimer = 1.2f; }
+            });
         }
 
         void Shoot(Player p, float power, float aim)
         {
             var t = p.team;
-            var pos = ball.transform.position;
-            float dist = Flat(new Vector3(HalfL * t.dir, 0, 0) - pos);
-            float spread = Random.Range(-1f, 1f) * (0.8f + (1f - power) * 1.2f + dist * 0.04f) * Mathf.Lerp(1.4f, 0.6f, p.Skill(p.stats.shot));
-            var target = new Vector3(HalfL * t.dir, Random.Range(0.25f, 0.9f + power * 1.3f), Mathf.Clamp(aim * 3.1f + spread, -5f, 5f));
-            float speed = 17f + power * 13f;
-            var flat = target - pos; flat.y = 0;
-            float time = flat.magnitude / speed;
-            float vy = (target.y - pos.y + 0.5f * 9.81f * time * time) / time;
-            p.transform.rotation = Quaternion.LookRotation(flat);
-            p.Act("shoot");
-            if (!shootout) t.shots++;
-            Event($"{p.playerName} shoots");
-            ball.Kick(flat.normalized * speed + Vector3.up * vy);
+            var goal = new Vector3(HalfL * t.dir, 0, 0);
+            var look = goal - p.transform.position; look.y = 0;
+            p.transform.rotation = Quaternion.LookRotation(look);
+            p.Strike("shoot", 0.2f, () =>
+            {
+                var pos = ball.transform.position;
+                float dist = Flat(goal - pos);
+                float skill = p.Skill(p.stats.shot);
+                // Rushed, far-out and badly powered shots stray.
+                float rushed = penalty ? 0 : Mathf.InverseLerp(3f, 0.8f, Flat(Nearest(t.opp.players, pos, true).transform.position - pos));
+                float wild = Mathf.Lerp(0.17f, 0.055f, skill) * (1f + rushed * 0.7f + Mathf.Max(0, power - 0.85f) * 3f);
+                float z = Mathf.Clamp(aim, -1f, 1f) * 3f + Gauss() * dist * wild * 0.75f;
+                float y = Mathf.Max(0.2f, 0.35f + power * 1.25f + Gauss() * dist * wild * 0.5f);
+                var target = new Vector3(HalfL * t.dir, y, z);
+                float speed = 16f + power * 13f;
+                var flat = target - pos; flat.y = 0;
+                float time = flat.magnitude / speed;
+                float vy = (y - pos.y + 0.5f * 9.81f * time * time) / time;
+                if (!shootout) t.shots++;
+                receiver = offside = null;
+                setPiece = false;
+                Event($"{p.playerName} shoots");
+                ball.Kick(flat.normalized * speed * (1f + time * 0.15f) + Vector3.up * vy);
+            });
         }
+
+        static float Gauss() => (Random.value + Random.value + Random.value - 1.5f) * 1.4f;
 
         void TryTackle(Player p, float reach, float chance)
         {
             var owner = ball.owner;
             if (!owner || owner.isKeeper || owner.team == p.team || p.tackleCd > 0) return;
             if (Flat(owner.transform.position - p.transform.position) > reach) return;
-            p.tackleCd = 1.3f;
+            p.tackleCd = 0.9f;
+            p.Act("pass"); // a poke with the foot; the slide is its own move
+            chance = Mathf.Clamp(chance + (p.stats.defend - owner.stats.pass) * 0.006f, 0.1f, 0.8f);
+            if (Random.value < chance) Win(p, owner);
+            else if (Random.value < 0.07f) Foul(p, owner);
+            else p.stunUntil = Time.time + 0.35f; // beaten for a stride
+        }
+
+        void Win(Player p, Player owner)
+        {
+            p.team.tackles++;
+            owner.stunUntil = Time.time + 0.6f;
+            Event($"{p.playerName} wins the ball");
+            ball.Take(p);
+            p.decide = 0.4f;
+            if (p.team.user && !demo) controlled = p;
+        }
+
+        // Slide tackle: long reach, long recovery, and trouble if it comes from behind.
+        void Slide(Player p, Vector3 dir)
+        {
+            if (p.Lunging || p.tackleCd > 0) return;
+            var owner = ball.owner;
+            var to = owner.transform.position + owner.velocity * 0.3f - p.transform.position; to.y = 0;
+            if (dir.sqrMagnitude < 0.09f || Vector3.Angle(dir, to) < 50f && to.magnitude < 6f) dir = to;
+            dir.Normalize();
+            p.transform.rotation = Quaternion.LookRotation(dir);
             p.Act("tackle");
-            chance = Mathf.Clamp(chance + (p.stats.defend - owner.stats.pass) * 0.006f, 0.1f, 0.85f);
-            if (Random.value < chance)
-            {
-                p.team.tackles++;
-                owner.stunUntil = Time.time + 0.6f;
-                Event($"{p.playerName} wins the ball");
-                ball.Take(p);
-                if (p.team.user) controlled = p;
-            }
-            else if (Random.value < (p.team.user ? 0.25f : 0.12f)) Foul(p, owner);
+            p.Lunge(dir * 8.5f, 0.7f);
+            p.tackleCd = 2f;
+            p.stunUntil = Time.time + 1.4f;
+            sliding = p;
+        }
+
+        Player sliding;
+        bool setPiece;
+
+        void SlideContact()
+        {
+            if (!sliding) return;
+            var p = sliding;
+            var owner = ball.owner;
+            if (!p.Lunging || !owner || owner.team == p.team || owner.isKeeper) { sliding = null; return; }
+            if (Flat(ball.transform.position - p.transform.position) > 1.25f && Flat(owner.transform.position - p.transform.position) > 0.8f) return;
+            sliding = null;
+            bool behind = Vector3.Dot(owner.transform.forward, p.velocity.normalized) > 0.6f;
+            if (Random.value < (behind ? 0.65f : 0.15f)) { Foul(p, owner); return; }
+            p.team.tackles++;
+            owner.stunUntil = Time.time + 0.9f;
+            Event($"{p.playerName} slides in");
+            ball.owner = p;
+            ball.Kick(p.velocity.normalized * 7f);
         }
 
         // ---------- Fouls, free kicks, penalties ----------
@@ -682,7 +966,7 @@ namespace Pitchside
             penalty = true;
             penaltyTaker = taker;
             taker.decide = 2.5f;
-            if (t.user) controlled = taker;
+            if (t.user && !demo) controlled = taker;
             freezeUntil = Time.time + 2f;
         }
 
@@ -695,12 +979,12 @@ namespace Pitchside
             {
                 penalty = false; // kicked: back to open play
                 float guess = Random.value < 0.5f ? -1f : 1f;
-                keeper.Act("gk_dive");
-                keeper.Teleport(keeper.transform.position + new Vector3(0, 0, guess * 2.2f), keeper.transform.forward);
+                Dive(keeper, guess * Random.Range(1.2f, 2.4f), 5f);
+                keeper.saveLock = Time.time + 1.3f;
                 return;
             }
             penaltyTaker.Move(Vector3.zero, false);
-            if (!t.user && penaltyTaker.decide <= 0) Shoot(penaltyTaker, Random.Range(0.6f, 1f), Random.Range(-1f, 1f));
+            if ((!t.user || demo) && penaltyTaker.decide <= 0 && !penaltyTaker.Winding) Shoot(penaltyTaker, Random.Range(0.6f, 1f), Random.Range(-1f, 1f));
             else if (t.user)
             {
                 if (Input.GetKeyUp(KeyCode.Space)) ShootReleased(1f);
@@ -778,20 +1062,37 @@ namespace Pitchside
         {
             if (ball.owner) return;
             var b = ball.transform.position;
-            if (b.y > 1f) return;
+            float pace = ball.rb.velocity.magnitude;
             Player best = null;
-            float bd = 0.85f;
+            float bd = 1f;
             foreach (var p in AllPlayers())
             {
-                if (p.isKeeper || Time.time < p.stunUntil || !ball.CanTake(p)) continue;
-                float d = Flat(p.transform.position + p.transform.forward * 0.35f - b);
+                if (p.isKeeper || p.Lunging || Time.time < p.stunUntil || !ball.CanTake(p)) continue;
+                // The intended man takes it on the chest; anyone else needs it low, and slow enough to react to.
+                bool meant = p == receiver;
+                if (b.y > (meant ? 1.9f : 1.2f)) continue;
+                float reach = meant ? 1.1f : pace > 15f ? 0.55f : 0.85f;
+                float d = Flat(p.transform.position + p.transform.forward * 0.35f - b) / reach;
                 if (d < bd) { bd = d; best = p; }
             }
-            if (best)
-            {
-                ball.Take(best);
-                if (best.team.user) controlled = best;
-            }
+            if (!best) return;
+            if (best == offside) { Offside(best); return; }
+            if (receiver && best.team == receiver.team) best.team.completed++;
+            offside = null;
+            ball.Take(best);
+            best.decide = Random.Range(0.2f, 0.45f);
+            if (best.team.user && !demo) controlled = best;
+        }
+
+        void Offside(Player p)
+        {
+            offside = receiver = null;
+            Event($"Offside: {p.playerName}");
+            Sound.I?.Whistle();
+            var spot = p.transform.position;
+            SetPiece(p.team.opp, new Vector3(Mathf.Clamp(spot.x, -HalfL + 1f, HalfL - 1f), 0, spot.z), null);
+            Banner("OFFSIDE", 1.2f);
+            freezeUntil = Time.time + 1.2f;
         }
 
         // ---------- Rules ----------
@@ -833,7 +1134,9 @@ namespace Pitchside
             ball.Take(taker);
             ball.transform.position = spot + taker.transform.forward * 0.55f + Vector3.up * Ball.Radius;
             taker.decide = 0.6f;
-            if (t.user) controlled = taker;
+            setPiece = true;
+            receiver = offside = sliding = null;
+            if (t.user && !demo) controlled = taker;
             freezeUntil = Time.time + 0.7f;
         }
 
